@@ -951,22 +951,22 @@ function pickLine(arr) {
 
 const MA_UNSTABLE_WARN_2 = {
   A: [
-    "You ignore a full mixed bottle for ten moves and call it âmomentumâ? Adorable.",
-    "Speed without attention breeds instability. Touch itânow.",
+    "You ignore a full mixed bottle for ten moves and call it ‘momentum’? Adorable.",
+    "Speed without attention breeds instability. Touch it—now.",
     "Your pace is impressive. Your discipline is not.",
   ],
   B: [
     "Structure decays when you abandon it. Stabilize the unattended bottle.",
-    "Order is maintainedânever assumed. Return to the neglected vial.",
+    "Order is maintained—never assumed. Return to the neglected vial.",
     "You left a mixed system unattended. Blueprint failure.",
   ],
   N: [
-    "That bottle is shaking because itâs been neglected. Calm it down.",
-    "Stability requires care. Donât abandon a mixed vial.",
-    "Youâre close. But youâre leaving chaos unattended.",
+    "That bottle is shaking because it’s been neglected. Calm it down.",
+    "Stability requires care. Don’t abandon a mixed vial.",
+    "You’re close. But you’re leaving chaos unattended.",
   ],
   K: [
-    "A mixed full bottle left untouched becomes unstable. Yes, itâs your fault.",
+    "A mixed full bottle left untouched becomes unstable. Yes, it’s your fault.",
     "Predictable. Neglected systems degrade. Intervene.",
     "You can compute anything except consequences.",
   ],
@@ -974,17 +974,17 @@ const MA_UNSTABLE_WARN_2 = {
 
 const MA_UNSTABLE_WARN_3 = {
   A: [
-    "Final warning. That vial is about to blow your âstrategyâ apart.",
-    "Youâve got one job: stabilize the mixed bottle before it collapses.",
-    "This is not a race. Itâs a ritual. Stabilize it.",
+    "Final warning. That vial is about to blow your ‘strategy’ apart.",
+    "You’ve got one job: stabilize the mixed bottle before it collapses.",
+    "This is not a race. It’s a ritual. Stabilize it.",
   ],
   B: [
     "Critical instability. A neglected mixed vial will collapse the level.",
     "Blueprints fail at the unattended step. Fix the unstable bottle.",
-    "Your plan is leaking. Stabilize the vialânow.",
+    "Your plan is leaking. Stabilize the vial—now.",
   ],
   N: [
-    "Itâs critical. Pleaseâstabilize the unstable bottle before it breaks the run.",
+    "It’s critical. Please—stabilize the unstable bottle before it breaks the run.",
     "One vial is screaming for attention. Calm it down.",
     "Care first. Then elegance. Stabilize it.",
   ],
@@ -1161,7 +1161,7 @@ function formatDMForPlayer(raw) {
 }
 
 function setDMSpeech({ title, body, small, paginate = true, maxChars = 260 }) {
-  questTitle.textContent = title || "â";
+  questTitle.textContent = title || "—";
   speechSmall.textContent = small || "";
 
   // Clear existing content; callers may append controls after
@@ -1398,8 +1398,8 @@ function showInstabilityFailDM() {
 
   const suggested = getFailModSuggestion();
   const hint = suggested
-    ? `BANK: ${bankPrimary} Â· Use a Modifier or Retry Level (â to auto-retry).`
-    : `BANK: ${bankPrimary} Â· Press Retry Level (or â to auto-retry).`;
+    ? `BANK: ${bankPrimary} · Use a Modifier or Retry Level (✕ to auto-retry).`
+    : `BANK: ${bankPrimary} · Press Retry Level (or ✕ to auto-retry).`;
 
   setDMSpeech({
     title: "Collapse.",
@@ -1407,7 +1407,7 @@ function showInstabilityFailDM() {
 
 Retry the level.
 
-And this timeâtouch the problem before it becomes the problem.`,
+And this time—touch the problem before it becomes the problem.`,
     small: hint,
   });
 
@@ -1503,14 +1503,14 @@ function renderGenReport() {
   if (!genReportEl) return;
   const r = state.genReport;
   if (!r) {
-    genReportEl.textContent = "â";
+    genReportEl.textContent = "—";
     return;
   }
 
   const lines = [];
   lines.push(`attempts: ${r.attempts_used}/${r.max_attempts}`);
   if (r.keystone_active) {
-    lines.push(`keystone: ${r.keystone_element || "â"} @ bottle ${r.keystone_bottle_index ?? "â"}`);
+    lines.push(`keystone: ${r.keystone_element || "—"} @ bottle ${r.keystone_bottle_index ?? "—"}`);
     if (typeof r.accessible_keystone === "number" && typeof r.capacity === "number") {
       lines.push(`keystone accessible: ${r.accessible_keystone}/${r.capacity}`);
     }
@@ -1530,23 +1530,23 @@ function syncInfoPanel() {
   infoLevel.textContent = String(level);
   infoMoves.textContent = String(sig.moves);
   infoInvalid.textContent = String(sig.invalid);
-  infoPlayer.textContent = getPlayerName() || "â";
-  infoThesis.textContent = thesisLabel.textContent.replace("Thesis: ", "") || "â";  renderGenReport();
+  infoPlayer.textContent = getPlayerName() || "—";
+  infoThesis.textContent = thesisLabel.textContent.replace("Thesis: ", "") || "—";  renderGenReport();
 }
 
 
 function renderThesisBar(thesisKey) {
   const thesis = thesisKey ? THESES[thesisKey] : null;
   if (!thesis) {
-    thesisLabel.textContent = "Thesis: â";
-    thesisSub.textContent = "â";
-    infoThesis.textContent = "â";
+    thesisLabel.textContent = "Thesis: —";
+    thesisSub.textContent = "—";
+    infoThesis.textContent = "—";
     return;
   }
   thesisLabel.textContent = `Thesis: ${thesis.name}`;
   thesisSub.textContent = `Must include: ${
-    (thesis.must_include || []).join(", ") || "â"
-  } Â· Must exclude: ${(thesis.must_exclude || []).join(", ") || "â"}`;
+    (thesis.must_include || []).join(", ") || "—"
+  } · Must exclude: ${(thesis.must_exclude || []).join(", ") || "—"}`;
   infoThesis.textContent = thesis.name;
 }
 
@@ -1562,11 +1562,11 @@ function renderGlossary() {
     item.innerHTML = `
       <div class="gSwatch" style="background:${el.color || "#fff"}"></div>
       <div>
-        <div class="gTitle">${el.symbol} â ${el.name}</div>
+        <div class="gTitle">${el.symbol} — ${el.name}</div>
         <div class="gSub">
           ${el.role ? `role: ${el.role}` : ""}
-          ${el.teaches ? `${el.role ? " Â· " : ""}teaches: ${el.teaches}` : ""}
-          ${el.punishes ? `${el.role || el.teaches ? " Â· " : ""}punishes: ${el.punishes}` : ""}
+          ${el.teaches ? `${el.role ? " · " : ""}teaches: ${el.teaches}` : ""}
+          ${el.punishes ? `${el.role || el.teaches ? " · " : ""}punishes: ${el.punishes}` : ""}
         </div>
       </div>
     `;
@@ -1798,10 +1798,10 @@ async function getNameRoastFromServer(name) {
 function localNameRoast(name) {
   const n = String(name || "").trim();
   const refs = [
-    `â${n}â? And you felt comfortable submitting that.`,
-    `â${n}ââ¦ Weâll unpack that later.`,
-    `â${n}ââ¦ Weâll compensate for this decision.`,
-    `â${n}ââ¦ Yes. That tracks.`,
+    `“${n}”? And you felt comfortable submitting that.`,
+    `“${n}”… We’ll unpack that later.`,
+    `“${n}”… We’ll compensate for this decision.`,
+    `“${n}”… Yes. That tracks.`,
   ];
   return refs[Math.floor(Math.random() * refs.length)];
 }
@@ -1842,10 +1842,10 @@ function runFirstLoadIntro() {
     title: "At last.",
     body: `Welcome to The Balance Protocol.
 
-Thereâs a flaw in the lab â the mixtures are unstable.
+There’s a flaw in the lab — the mixtures are unstable.
 Your job is to restore order.
 
-Tell meâ¦ what do I call you?`,
+Tell me… what do I call you?`,
     small: "Enter a name (optional), then press Submit. Or skip.",
     paginate: true,
     maxChars: 240,
@@ -1857,7 +1857,7 @@ Tell meâ¦ what do I call you?`,
   row.style.alignItems = "center";
   row.style.marginTop = "10px";
 
-  const input = makeInput("Your nameâ¦");
+  const input = makeInput("Your name…");
   const submitBtn = makePrimaryBtn("Submit");
   const skipBtn = makePrimaryBtn("Skip");
 
@@ -1904,16 +1904,16 @@ Tell meâ¦ what do I call you?`,
     introStep = 2;
 
     setDMSpeech({
-      title: `â¦${saved}.`,
+      title: `…${saved}.`,
       body: `${roastRes.roast}
 
 Fine. ${saved} it is.
 
-The Balance Protocol doesnât reward âbusy.â
+The Balance Protocol doesn’t reward “busy.”
 It rewards alignment.
 
 Ready?`,
-      small: "Press Start Quest to begin. (â always cancels me.)",
+      small: "Press Start Quest to begin. (✕ always cancels me.)",
       paginate: true,
       maxChars: 240,
     });
@@ -1976,7 +1976,7 @@ function dmReactionForBANK(bankPrimary) {
         mood: "encouraging",
         title: "No moves left.",
         body:
-          "Breathe.\n\nYouâre close â but you protected the wrong stacks.\n\nRetry. Calm hands. Clean pours.",
+          "Breathe.\n\nYou’re close — but you protected the wrong stacks.\n\nRetry. Calm hands. Clean pours.",
       };
     case "K":
     default:
@@ -1984,7 +1984,7 @@ function dmReactionForBANK(bankPrimary) {
         mood: "amused",
         title: "No legal pours remain.",
         body:
-          "Ah. Classic.\n\nYou constructed a perfectly unsolvable state.\n\nRetry â and respect constraints before you pour.",
+          "Ah. Classic.\n\nYou constructed a perfectly unsolvable state.\n\nRetry — and respect constraints before you pour.",
       };
   }
 }
@@ -2004,8 +2004,8 @@ function showOutOfMovesDM() {
 
   const suggested = getFailModSuggestion();
   const hint = suggested
-    ? `BANK: ${bankPrimary} Â· Use a Modifier or Retry Level (â to auto-retry).`
-    : `BANK: ${bankPrimary} Â· Press Retry Level (or â to auto-retry).`;
+    ? `BANK: ${bankPrimary} · Use a Modifier or Retry Level (✕ to auto-retry).`
+    : `BANK: ${bankPrimary} · Press Retry Level (or ✕ to auto-retry).`;
 
   setDMSpeech({
     title: react.title,
@@ -2061,8 +2061,8 @@ async function runDMIfAvailable() {
     setDMAvatar({ mood: "annoyed", seedKey: 222 });
     setDMSpeech({
       title: "No server.",
-      body: "You didnât connect the labâs brain.\nSet API Base in Settings.",
-      small: "Open Settings (âï¸) â set API Base.",
+      body: "You didn’t connect the lab’s brain.\nSet API Base in Settings.",
+      small: "Open Settings (⚙️) → set API Base.",
     });
     return;
   }
@@ -2799,13 +2799,13 @@ function requestRedraw() {
 
 window.addEventListener("resize", requestRedraw, { passive: true });
 window.addEventListener("orientationchange", requestRedraw, { passive: true });
-// â iOS Safari: address bar / toolbar changes don't always trigger window.resize until interaction
+// ✅ iOS Safari: address bar / toolbar changes don't always trigger window.resize until interaction
 if (window.visualViewport) {
   window.visualViewport.addEventListener("resize", requestRedraw, { passive: true });
   window.visualViewport.addEventListener("scroll", requestRedraw, { passive: true });
 }
 
-// â Force a redraw after first layout + after fonts settle
+// ✅ Force a redraw after first layout + after fonts settle
 requestAnimationFrame(() => requestAnimationFrame(requestRedraw));
 document.fonts?.ready?.then?.(() => requestRedraw());
 setTimeout(requestRedraw, 80);
@@ -3277,10 +3277,10 @@ function factoryResetGame() {
       body: `Good.
 
 Burn it down.
-We begin again â clean glass, clean ritual.
+We begin again — clean glass, clean ritual.
 
 Try not to disappoint me twice.`,
-      small: "Resettingâ¦",
+      small: "Resetting…",
     });
   } catch {}
 
