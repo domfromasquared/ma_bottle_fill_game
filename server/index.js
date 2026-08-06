@@ -199,9 +199,10 @@ const QUEST_SCHEMA = {
     dm_frame: { type: "integer", minimum: 0, maximum: 5 },
 
     used_voice_ids: { type: "array", items: { type: "string" } },
+    used_memory_id: { type: "string" },
     modifier: MODIFIER_SCHEMA,
   },
-  required: ["quest_title","dm_intro","dm_midpoint","dm_verdict","dm_mood","dm_frame","used_voice_ids","modifier"],
+  required: ["quest_title","dm_intro","dm_midpoint","dm_verdict","dm_mood","dm_frame","used_voice_ids","used_memory_id","modifier"],
 };
 
 const RECIPE_SCHEMA = {
@@ -280,6 +281,21 @@ app.post("/api/quest-node", async (req, res) => {
 
     const wantModifier = context.wantModifier !== false;
 
+    // Quest-narrative context (archetype / memory / chapter) — the Guide who knows
+    // who the player is, remembers their deeds, and marks the road (QUEST_SPEC §7).
+    const arch = context.archetype;
+    const archBlock = arch && arch.named
+      ? `\nWHO THEY ARE:\n- The player is ${arch.title} — one of ${arch.essence}. Address them as ${arch.title} when it lands naturally; never break the voice lock.`
+      : "";
+
+    const mems = Array.isArray(context.memory) ? context.memory.filter(m => m && !m.referenced) : [];
+    const memBlock = mems.length
+      ? `\nTHE GUIDE REMEMBERS — you MAY reference AT MOST ONE, in-voice, only if it fits. NEVER invent a deed. Put its id in used_memory_id (else ""):\n${mems.map(m => `- [${m.id}] the player ${m.label} (level ${m.level})`).join("\n")}`
+      : `\nMEMORY: none yet. Set used_memory_id to "".`;
+
+    const chap = context.chapter;
+    const chapBlock = chap ? `\nCHAPTER: "${chap.title}" — ${chap.theme}. Let the stakes color your tone.` : "";
+
     const instructions = `
 ${voiceLock}
 
@@ -293,11 +309,13 @@ CRITICAL OUTPUT RULES:
 - dm_midpoint: 1 short sentence, tactical directive only.
 - dm_verdict: 1 short sting + signature token: ${DM_SIGNATURE}
 - Catchphrases are OPTIONAL and rare. Never spam them.
+- used_memory_id: the id of the ONE remembered deed you referenced, else "".
 - HARD BAN: finance/corporate jargon. BANK is personality framework only.
 
 DM ART CONTROL (required):
 - dm_mood MUST be one of: ${DM_MOODS.join(", ")}
 - dm_frame MUST be an integer 0–5
+${archBlock}${memBlock}${chapBlock}
 
 MODIFIER RULE:
 - If wantModifier=false, output modifier as ALL ZEROS with ruleTag "none".

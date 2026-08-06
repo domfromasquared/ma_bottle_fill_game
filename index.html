@@ -50,7 +50,7 @@
         <div class="thesisLabel" id="thesisLabel">Thesis: —</div>
         <div class="thesisSub" id="thesisSub">—</div>
       </div>
-      <button class="thesisBtn" id="glossaryBtn" aria-label="Open Glossary">Glossary</button>
+      <button class="thesisBtn" id="glossaryBtn" aria-label="Open Codex">Codex</button>
     </div>
 
     <div class="grid" id="grid"></div>
@@ -93,17 +93,26 @@
     <div class="toast" id="toast"></div>
     <div class="pourFX" id="pourFX"></div>
 
+    <!-- CHAPTER TITLE CARD -->
+    <div class="chapterCard" id="chapterCard" aria-hidden="true">
+      <div class="chapterCardInner">
+        <div class="chapterKicker">Chapter <span id="chapterCardId">—</span></div>
+        <div class="chapterCardTitle" id="chapterCardTitle">—</div>
+        <div class="chapterCardEpigraph" id="chapterCardEpigraph">—</div>
+      </div>
+    </div>
+
     <!-- GLOSSARY (pauses game) -->
     <dialog class="glossary" id="glossary">
       <form method="dialog">
         <header>
-          <div><b>Glossary</b></div>
+          <div><b>Codex</b></div>
           <button class="x" value="cancel" aria-label="Close">✕</button>
         </header>
 
         <div class="glossaryBody">
           <div class="glossaryNote" id="glossaryNote">
-            All elements and their roles, teachings, and punishments.
+            Your grimoire of elements, trials, and lessons.
           </div>
           <div class="glossaryList" id="glossaryList"></div>
         </div>
@@ -113,7 +122,24 @@
         </menu>
       </form>
     </dialog>
-    
+
+    <!-- CHRONICLE (the Guide's ledger of your deeds) -->
+    <dialog class="glossary" id="chronicle">
+      <form method="dialog">
+        <header>
+          <div><b>Chronicle</b></div>
+          <button class="x" value="cancel" aria-label="Close">✕</button>
+        </header>
+        <div class="glossaryBody">
+          <div class="glossaryNote">The Guide's ledger of your deeds.</div>
+          <div class="glossaryList" id="chronicleList"></div>
+        </div>
+        <menu>
+          <button value="cancel">Close</button>
+        </menu>
+      </form>
+    </dialog>
+
         <!-- MOD CARD OVERLAY -->
     <dialog class="modOverlay" id="modOverlay">
   <div class="modCard">
@@ -146,10 +172,18 @@
         <section class="infoPanel">
           <div class="infoRow"><span>Game</span><b>The Balance Protocol</b></div>
           <div class="infoRow"><span>Player</span><b id="infoPlayer">—</b></div>
+          <div class="infoRow"><span>Class</span><b id="infoArchetype">—</b></div>
           <div class="infoRow"><span>Level</span><b id="infoLevel">—</b></div>
           <div class="infoRow"><span>Moves</span><b id="infoMoves">—</b></div>
           <div class="infoRow"><span>Invalid</span><b id="infoInvalid">—</b></div>
           <div class="infoRow"><span>Thesis</span><b id="infoThesis">—</b></div>
+        </section>
+
+        <!-- ARCHETYPE (class build) -->
+        <section class="archetypePanel" id="archetypePanel">
+          <div class="archTitle" id="archTitle">Your nature is not yet known.</div>
+          <div class="archTrait" id="archTrait"></div>
+          <div class="archBar" id="archBar" aria-hidden="true"></div>
         </section>
 
         <label class="row">
@@ -164,6 +198,7 @@
         </details>
 
         <menu>
+  <button id="chronicleBtn" type="button">Chronicle</button>
   <button id="retryLevelBtn" type="button">Retry Level</button>
   <button id="factoryResetBtn" type="button" class="danger">Factory Reset</button>
   <button value="cancel" class="x">Done</button>

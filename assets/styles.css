@@ -68,7 +68,18 @@
 --speechW: calc(clamp(320px, 72vw, 780px) * var(--dmScale));
 
 /* Slide timing */
---dm-slide-ms: 1650ms;
+--dm-slide-ms: 460ms;
+
+/* ===== Motion system (see MOTION_SPEC.md) ===== */
+--dur-instant: 90ms;   /* press / tap-down */
+--dur-fast: 180ms;     /* select ramp, glow */
+--dur-base: 320ms;     /* most UI transitions */
+--dur-slow: 460ms;     /* panel / DM entrance */
+
+--ease-out-quart: cubic-bezier(.25, 1, .5, 1);
+--ease-in-out-quart: cubic-bezier(.76, 0, .24, 1);
+--ease-back-out: cubic-bezier(.34, 1.56, .64, 1);       /* overshoot + settle: the "juice" curve */
+--ease-back-in-out: cubic-bezier(.68, -0.55, .27, 1.55); /* anticipation + overshoot */
 }
 
 *{ box-sizing:border-box; }
@@ -323,27 +334,60 @@ body{
 
   transform: translate3d(0,0,0);
   will-change: transform;
+
+  transition:
+    transform var(--dur-fast) var(--ease-back-out),
+    filter var(--dur-fast) ease;
 }
 
 .bottle.selected{
-  box-shadow:
-    0 0 0 2px rgba(255,255,255,1),
-    0 0 18px rgba(0,179,255,1),
-    0 0 40px rgba(0,179,255,1);
+  transform: translateY(-10px) scale(1.03);
 }
 
 .bottle.pressed{
-  box-shadow:
-    0 0 0 2px rgba(255,255,255,1),
-    0 0 16px rgba(0,179,255,1),
-    0 0 32px rgba(0,179,255,1);
+  transform: scale(.96);
+  transition-duration: var(--dur-instant);
 }
 
-.bottle.locked.selected{
-  box-shadow:
-    0 0 0 2px rgba(255,255,255,1),
-    0 0 18px rgba(154,122,160,1),
-    0 0 40px rgba(154,122,160,1);
+/* Breathing intensity for the OUTWARD selection bloom (on .bottle::after, below —
+   the real glass art, which has genuine alpha). box-shadow stays "none" (see
+   "TURN OFF the rectangle box-shadow glow") so nothing boxy resurfaces.
+   NOTE: this bloom lives on ::after rather than the masked .bottleHalo because a
+   CSS mask clips a filter's blur to the mask's own footprint — and the halo's
+   mask (vial_alpha_feedback.png) is a thin rim (~4% opaque), so a wide blurred
+   drop-shadow there gets clipped down to almost nothing. ::after has no mask,
+   so its blur can bloom outward freely while still hugging the real silhouette. */
+@keyframes selGlow{
+  0%, 100%{
+    filter:
+      drop-shadow(0 0 14px rgba(0,179,255,.65))
+      drop-shadow(0 0 28px rgba(0,179,255,.45));
+  }
+  50%{
+    filter:
+      drop-shadow(0 0 24px rgba(0,179,255,1))
+      drop-shadow(0 0 46px rgba(0,179,255,.8));
+  }
+}
+@keyframes selGlowLocked{
+  0%, 100%{
+    filter:
+      drop-shadow(0 0 14px rgba(154,122,160,.65))
+      drop-shadow(0 0 28px rgba(154,122,160,.45));
+  }
+  50%{
+    filter:
+      drop-shadow(0 0 24px rgba(154,122,160,1))
+      drop-shadow(0 0 46px rgba(154,122,160,.8));
+  }
+}
+
+@media (prefers-reduced-motion: reduce){
+  .bottle.selected,
+  .bottle.pressed{ transform: none; }
+  .bottle.selected::after,
+  .bottle.locked.selected::after{ animation: none; }
+  .bottle.wiggle{ animation: none; }
 }
 
 .bottle.wiggle{ animation: wiggle .32s ease-in-out 1; }
@@ -390,6 +434,7 @@ body{
   background-size:contain;
   pointer-events:none;
   z-index: 5;
+  transition: filter var(--dur-fast) var(--ease-out-quart);
 }
 .bottle::after{ background-image: var(--bottle-open); }
 .bottle.locked::after{ background-image: var(--bottle-locked); }
@@ -416,6 +461,9 @@ body{
   mask-size: contain;
 
   opacity: 0;              /* off by default */
+  transition:
+    opacity var(--dur-fast) var(--ease-out-quart),
+    filter var(--dur-fast) var(--ease-out-quart);
 }
 
 /* ---------- Keystone designated bottle marker (subtle) ---------- */
@@ -455,31 +503,35 @@ body{
   box-shadow: none;
 }
 
-/* Selected = blue halo (matches your old glow color) :contentReference[oaicite:3]{index=3} */
+/* Selected = blue halo. The crisp rim lives here (masked, small blur survives
+   clipping); the wide outward bloom lives on .bottle.selected::after below
+   (unmasked, so it doesn't get clipped — see note above @keyframes selGlow). */
 .bottle.selected .bottleHalo{
   opacity: 1;
-  filter:
-    drop-shadow(0 0 2px rgba(255,255,255,0.74))
-    drop-shadow(0 0 22px rgba(0,179,255,0.85))
-    drop-shadow(0 0 40px rgba(0,179,255,0.70));
+  filter: drop-shadow(0 0 2px rgba(255,255,255,0.9));
+}
+.bottle.selected::after{
+  animation: selGlow 1.8s ease-in-out infinite;
 }
 
 /* Pressed = slightly softer */
 .bottle.pressed .bottleHalo{
   opacity: 1;
+  filter: drop-shadow(0 0 2px rgba(255,255,255,0.9));
+}
+.bottle.pressed::after{
   filter:
-    drop-shadow(0 0 2px rgba(255,255,255,0.74))
     drop-shadow(0 0 22px rgba(0,179,255,0.85))
     drop-shadow(0 0 40px rgba(0,179,255,0.70));
 }
 
-/* Locked+Selected = purple halo :contentReference[oaicite:4]{index=4} */
+/* Locked+Selected = purple halo */
 .bottle.locked.selected .bottleHalo{
   opacity: 1;
-  filter:
-    drop-shadow(0 0 2px rgba(255,255,255,0.74))
-    drop-shadow(0 0 22px rgba(154,122,160,0.85))
-    drop-shadow(0 0 40px rgba(154,122,160,0.70));
+  filter: drop-shadow(0 0 2px rgba(255,255,255,0.9));
+}
+.bottle.locked.selected::after{
+  animation: selGlowLocked 1.8s ease-in-out infinite;
 }
 
 /* ---------- MODIFIERS BAR ---------- */
@@ -662,7 +714,7 @@ body.dmOpen{
   z-index: 9;
 
   transform: translateX(-50%) translateX(-150%);
-  transition: transform var(--dm-slide-ms) ease;
+  transition: transform var(--dm-slide-ms) var(--ease-back-out);
 
   pointer-events: none;
 }
@@ -779,11 +831,13 @@ body.dmOpen{
   padding: 10px 14px;
   font-weight: 900;
   opacity: 0;
-  transition: opacity .18s ease;
+  transform: translateX(-50%) translateY(12px) scale(.94);
+  transition: opacity var(--dur-base) var(--ease-out-quart),
+              transform var(--dur-base) var(--ease-back-out);
   pointer-events:none;
   z-index: 9;
 }
-.toast.show{ opacity:1; }
+.toast.show{ opacity:1; transform: translateX(-50%) translateY(0) scale(1); }
 
 .pourFX{
   position:absolute;
@@ -1028,4 +1082,158 @@ body.dmOpen{
   font-size: 12px;
   line-height: 1.25;
   white-space: pre-wrap;
+}
+
+/* ===== Reduced-motion: keep everything readable, drop the movement ===== */
+@media (prefers-reduced-motion: reduce){
+  .toast{
+    transform: translateX(-50%);
+    transition: opacity var(--dur-fast) ease;
+  }
+  .toast.show{ transform: translateX(-50%); }
+  #speech, .speech{ transition: opacity var(--dur-fast) ease; }
+  .dmWrap, .dmWrap .dmInner{ transition: none; }
+}
+
+/* ===== Codex (grimoire) ===== */
+.codexSectionTitle{
+  margin: 14px 2px 6px;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 4px;
+}
+.codex-locked{ opacity: .5; }
+.codex-locked .gTitle{ color: var(--muted); font-style: italic; }
+.codex-mastered{
+  box-shadow: inset 0 0 0 1px rgba(255,210,74,.35);
+  border-radius: 12px;
+}
+.codexSeal{
+  font-size: 11px; font-weight: 900;
+  color: #ffd24a; margin-left: 6px;
+  text-shadow: 0 0 8px rgba(255,210,74,.55);
+}
+.codexCount{
+  display: inline-block; margin-left: 8px;
+  font-variant-numeric: tabular-nums;
+  color: rgba(230,237,243,.55); font-size: 11px;
+}
+.codexTrial{
+  padding: 8px 10px; margin: 6px 0;
+  border: 1px solid var(--line); border-radius: 12px;
+  background: rgba(17,26,39,.4);
+}
+.codexTrial.trial-locked{ opacity: .45; }
+.codexTrial.trial-solved{ border-color: rgba(0,179,255,.45); }
+.codexTrial.trial-survived{
+  border-color: rgba(255,210,74,.6);
+  box-shadow: 0 0 18px rgba(255,210,74,.14);
+}
+.trialName{ font-weight: 900; }
+.trialMeta{ font-size: 12px; color: var(--muted); margin-top: 2px; }
+.trial-survived .trialState{ color: #ffd24a; font-weight: 800; }
+.trial-solved .trialState{ color: #48a0ff; font-weight: 800; }
+.codexLessons{ display: flex; flex-wrap: wrap; gap: 6px; }
+.lessonCrest{
+  font-size: 11px; font-weight: 800;
+  padding: 3px 9px; border-radius: 999px;
+  background: rgba(72,160,255,.14);
+  border: 1px solid rgba(72,160,255,.3);
+  color: #cfe6ff; text-transform: capitalize;
+}
+
+/* ===== Archetype (class) panel ===== */
+.archetypePanel{
+  margin: 10px 0 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(72,160,255,.08), rgba(17,26,39,.35));
+}
+.archTitle{
+  font-weight: 900;
+  font-size: 15px;
+  letter-spacing: .01em;
+}
+.archTrait{
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 3px;
+  line-height: 1.35;
+}
+.archBar{
+  display: flex;
+  gap: 2px;
+  height: 6px;
+  margin-top: 10px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(0,0,0,.25);
+}
+.archSeg{
+  display: block;
+  height: 100%;
+  min-width: 2px;
+  background: rgba(230,237,243,.22);
+  transition: width var(--dur-base) var(--ease-out-quart);
+}
+.archSeg-on{
+  background: linear-gradient(90deg, #48a0ff, #7cc0ff);
+  box-shadow: 0 0 10px rgba(72,160,255,.6);
+}
+
+/* ===== Chronicle (ledger of deeds) ===== */
+.chronicleEmpty{ color: var(--muted); font-style: italic; padding: 12px 4px; }
+.chronicleItem{
+  display: flex; gap: 10px; align-items: flex-start;
+  padding: 10px 4px;
+  border-bottom: 1px solid var(--line);
+}
+.chronIcon{
+  flex: 0 0 auto; width: 26px; height: 26px;
+  display: grid; place-items: center;
+  border-radius: 8px;
+  background: rgba(72,160,255,.14);
+  color: #cfe6ff; font-size: 14px;
+}
+.chronBody{ flex: 1; min-width: 0; }
+.chronLabel{ font-weight: 800; line-height: 1.3; }
+.chronMeta{ font-size: 11px; color: var(--muted); margin-top: 2px; }
+.chronRecalled{ color: #ffd24a; font-weight: 700; }
+
+/* ===== Chapter title card ===== */
+.chapterCard{
+  position: fixed; inset: 0; z-index: 60;
+  display: grid; place-items: center;
+  background: radial-gradient(circle at center, rgba(8,12,20,.85), rgba(4,7,12,.98));
+  opacity: 0; pointer-events: none;
+  transition: opacity var(--dur-slow) var(--ease-out-quart);
+}
+.chapterCard.show{ opacity: 1; }
+.chapterCardInner{
+  text-align: center; padding: 24px; max-width: 92%;
+  transform: translateY(12px);
+  transition: transform var(--dur-slow) var(--ease-back-out);
+}
+.chapterCard.show .chapterCardInner{ transform: translateY(0); }
+.chapterKicker{
+  font-size: 12px; letter-spacing: .32em; text-transform: uppercase;
+  color: #7cc0ff; font-weight: 800;
+}
+.chapterCardTitle{
+  font-family: var(--dm-font, serif);
+  font-size: clamp(30px, 6vw, 58px); font-weight: 700;
+  margin: 10px 0 16px; color: #f0f5ff;
+  text-shadow: 0 0 34px rgba(72,160,255,.4);
+}
+.chapterCardEpigraph{
+  font-size: clamp(14px, 2.4vw, 18px); color: var(--muted);
+  font-style: italic; max-width: 34ch; margin: 0 auto; line-height: 1.5;
+}
+@media (prefers-reduced-motion: reduce){
+  .chapterCard, .chapterCardInner{ transition: opacity 120ms linear; }
 }

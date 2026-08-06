@@ -7,6 +7,31 @@ import { makeRng, hashSeed, randInt } from "../utils/rng.js";
 import { singleFlight } from "../utils/singleFlight.js";
 import { postJSON } from "../utils/http.js";
 import { makeToaster, qs } from "../utils/ui.js";
+import {
+  prefersReducedMotion,
+  clamp01,
+  lerp,
+  easeOutQuart,
+  easeInOutQuart,
+  vibrate,
+  Ticker,
+  damp,
+} from "./motion.js";
+import { loadSave, getSave, patchSave, saveNow, resetSave } from "./save.js";
+import {
+  recordLevelEnd,
+  logCollapse,
+  getCodexView,
+  getArchetype,
+  getActiveTraits,
+  getChronicle,
+  selectMemoriesForDM,
+  markMemoryReferenced,
+  ARCHETYPES,
+  CHAPTERS,
+  chapterForLevel,
+} from "./progression.js";
+import { localQuestNode, localChapterMonologue } from "./narrative.js";
 
 /* ---------------- Constants ---------------- */
 const FORESHADOW_START_LEVEL = 10;
@@ -118,9 +143,13 @@ const INTRO_SEEN_KEY = "ma_introSeen";
 const NAME_PROMPTED_KEY = "ma_namePrompted";
 
 /* ---------------- Anim constants ---------------- */
-const MOVE_ANIM_MS = 600;
-const TILT_MAX_DEG = 28; // visual tilt for gravity surface
 const INPUT_LOCK_PADDING_MS = 0;
+
+/* Classic tilt-pour (see MOTION_SPEC.md §2.4) */
+const POUR_TOTAL_MS = 820;   // full choreography: anticipate → lean → flow → return
+const POUR_TILT_DEG = 60;    // lean angle of the pouring bottle
+const POUR_FLOW_START = 0.34; // normalized time the liquid starts moving
+const POUR_FLOW_END = 0.72;   // normalized time the liquid finishes / lands
 
 /* ---------------- Instability system ---------------- */
 /**
@@ -338,6 +367,16 @@ const infoMoves = qs("infoMoves");
 const infoInvalid = qs("infoInvalid");
 const infoThesis = qs("infoThesis");
 const infoPlayer = qs("infoPlayer");
+// Optional UI (new quest panels) — use getElementById so a missing element is a
+// no-op instead of a hard throw (qs() throws by design for required elements).
+const infoArchetype = document.getElementById("infoArchetype");
+const archTitle = document.getElementById("archTitle");
+const archTrait = document.getElementById("archTrait");
+const archBar = document.getElementById("archBar");
+const chapterCard = document.getElementById("chapterCard");
+const chapterCardId = document.getElementById("chapterCardId");
+const chapterCardTitle = document.getElementById("chapterCardTitle");
+const chapterCardEpigraph = document.getElementById("chapterCardEpigraph");
 
 const thesisLabel = qs("thesisLabel");
 const thesisSub = qs("thesisSub");
@@ -345,6 +384,9 @@ const glossaryBtn = qs("glossaryBtn");
 
 const glossary = qs("glossary");
 const glossaryList = qs("glossaryList");
+const chronicleEl = document.getElementById("chronicle");
+const chronicleList = document.getElementById("chronicleList");
+const chronicleBtn = document.getElementById("chronicleBtn");
 
 const dmWrap = qs("dmWrap");
 const dmAvatar = qs("dmAvatar");
@@ -502,6 +544,34 @@ function ensureDMImg() {
 
 let level = 1;
 let questId = 1;
+let levelPours = {};      // sym -> segments poured this level (for Codex mastery)
+let levelCollapsed = false; // did an instability collapse happen this level (for Chronicle)
+
+function actForLevel(lvl) {
+  return Math.max(1, Math.floor((lvl - 1) / 5) + 1);
+}
+
+// Hydrate persistent quest progress so the journey survives reloads
+// (previously `level` was in-memory only → every reload restarted the quest).
+{
+  const save = loadSave({ playerName: getPlayerName(), runSeed });
+  const p = save?.progress;
+  if (p) {
+    if (Number.isFinite(p.level) && p.level > 0) level = p.level;
+    if (Number.isFinite(p.questId) && p.questId > 0) questId = p.questId;
+  }
+}
+
+function persistProgress() {
+  patchSave((s) => {
+    s.progress.level = level;
+    s.progress.questId = questId;
+    s.progress.act = actForLevel(level);
+    s.progress.highestLevel = Math.max(s.progress.highestLevel || 1, level);
+    s.progress.runSeed = runSeed;
+    s.playerName = getPlayerName();
+  });
+}
 
 function setDMAvatar({ mood, frame, seedKey }) {
   const img = ensureDMImg();
@@ -904,6 +974,9 @@ function thesisAdjust() {
 
   if (hasHO || hasVI || hasCO) threshold -= 2;
   if (hasUR) threshold += 1;
+
+  // Archetype trait — The Architect's Builder's Patience buys unstable vessels more grace.
+  if (getActiveTraits().has("builders_patience")) threshold += 3;
 
   threshold = Math.max(6, Math.min(28, threshold));
 
@@ -1494,7 +1567,11 @@ function tickInstabilityAfterValidMove() {
   render();
   redrawAllBottles();
 
-  if (collapseNow) showInstabilityFailDM();
+  if (collapseNow) {
+    levelCollapsed = true;
+    logCollapse({ level, bankVote: inferBANK().bankPrimary });
+    showInstabilityFailDM();
+  }
 }
 
 /* ---------------- UI ---------------- */
@@ -1526,12 +1603,41 @@ function renderGenReport() {
   genReportEl.textContent = lines.join("\n");
 }
 
+const ARCH_TIER_WORD = ["unseen", "sensed", "named", "ascended"];
+const BANK_KEYS_UI = ["B", "A", "N", "K"];
+
+function renderArchetypePanel() {
+  const a = getArchetype();
+  const id = a.identity;
+  if (infoArchetype) {
+    infoArchetype.textContent = a.named && id ? id.title : (a.tier >= 1 && id ? `${id.title}?` : "—");
+  }
+  if (archTitle) {
+    if (a.named && id) archTitle.textContent = `${id.title} · ${ARCH_TIER_WORD[a.tier]}`;
+    else if (a.tier >= 1 && id) archTitle.textContent = `The Guide senses ${id.title} in you…`;
+    else archTitle.textContent = "Your nature is not yet known.";
+  }
+  if (archTrait) {
+    archTrait.textContent = a.named && id ? `${id.trait.name} — ${id.trait.blurb}` : "";
+  }
+  if (archBar) {
+    const total = BANK_KEYS_UI.reduce((s, k) => s + (a.counts[k] || 0), 0) || 1;
+    archBar.innerHTML = BANK_KEYS_UI.map((k) => {
+      const pct = Math.round(((a.counts[k] || 0) / total) * 100);
+      const on = a.current === k ? " archSeg-on" : "";
+      return `<span class="archSeg${on}" style="width:${pct}%" title="${k}: ${a.counts[k] || 0}"></span>`;
+    }).join("");
+  }
+}
+
 function syncInfoPanel() {
   infoLevel.textContent = String(level);
   infoMoves.textContent = String(sig.moves);
   infoInvalid.textContent = String(sig.invalid);
   infoPlayer.textContent = getPlayerName() || "—";
-  infoThesis.textContent = thesisLabel.textContent.replace("Thesis: ", "") || "—";  renderGenReport();
+  infoThesis.textContent = thesisLabel.textContent.replace("Thesis: ", "") || "—";
+  renderArchetypePanel();
+  renderGenReport();
 }
 
 
@@ -1550,27 +1656,97 @@ function renderThesisBar(thesisKey) {
   infoThesis.textContent = thesis.name;
 }
 
-function renderGlossary() {
-  glossaryList.innerHTML = "";
-  const syms = Object.keys(ELEMENTS).sort();
-  for (const sym of syms) {
-    const el = ELEMENTS[sym];
-    if (!el) continue;
+function sectionTitle(text) {
+  const h = document.createElement("div");
+  h.className = "codexSectionTitle";
+  h.textContent = text;
+  return h;
+}
 
+const CHRONICLE_ICON = {
+  collapse: "✷", trap_survived: "◆", clean_streak: "✧", rage: "✵",
+  first_thesis: "⚗", archetype_named: "✦", archetype_shift: "↻",
+};
+// The Chronicle — the Guide's ledger of your deeds, newest first.
+function renderChronicle() {
+  if (!chronicleList) return;
+  const deeds = getChronicle();
+  chronicleList.innerHTML = "";
+  if (!deeds.length) {
+    const empty = document.createElement("div");
+    empty.className = "chronicleEmpty";
+    empty.textContent = "No deeds yet. The Guide is watching.";
+    chronicleList.appendChild(empty);
+    return;
+  }
+  for (const d of deeds) {
+    const ch = chapterForLevel(d.level);
     const item = document.createElement("div");
-    item.className = "gItem";
+    item.className = "chronicleItem";
     item.innerHTML = `
-      <div class="gSwatch" style="background:${el.color || "#fff"}"></div>
-      <div>
-        <div class="gTitle">${el.symbol} — ${el.name}</div>
-        <div class="gSub">
-          ${el.role ? `role: ${el.role}` : ""}
-          ${el.teaches ? `${el.role ? " · " : ""}teaches: ${el.teaches}` : ""}
-          ${el.punishes ? `${el.role || el.teaches ? " · " : ""}punishes: ${el.punishes}` : ""}
-        </div>
-      </div>
-    `;
+      <div class="chronIcon">${CHRONICLE_ICON[d.kind] || "•"}</div>
+      <div class="chronBody">
+        <div class="chronLabel">You ${d.label}.</div>
+        <div class="chronMeta">Level ${d.level} · Chapter ${ch.id}${
+          d.referenced ? ' · <span class="chronRecalled">recalled by the Guide</span>' : ""
+        }</div>
+      </div>`;
+    chronicleList.appendChild(item);
+  }
+}
+
+// The Codex — a living grimoire: elements you've discovered/mastered, the trials
+// you've faced/survived, and the lessons the Guide has taught you.
+function renderGlossary() {
+  const view = getCodexView();
+  glossaryList.innerHTML = "";
+  if (glossaryNote) {
+    glossaryNote.textContent = `Your grimoire — ${view.mastered}/${view.totalElements} elements mastered.`;
+  }
+
+  glossaryList.appendChild(sectionTitle("Elements"));
+  for (const e of view.elements) {
+    const locked = e.status === "locked";
+    const item = document.createElement("div");
+    item.className = `gItem codex-${e.status}`;
+    item.innerHTML = `
+      <div class="gSwatch" style="background:${locked ? "#232c3a" : (e.def.color || "#fff")}"></div>
+      <div style="flex:1">
+        <div class="gTitle">${locked ? "— undiscovered —" : `${e.def.symbol} · ${e.def.name}`}${
+          e.status === "mastered" ? ' <span class="codexSeal">✦ mastered</span>' : ""
+        }</div>
+        <div class="gSub">${
+          locked
+            ? "Pour it to reveal its nature."
+            : `${e.def.role ? `role: ${e.def.role}` : ""}${e.def.teaches ? ` · teaches: ${e.def.teaches}` : ""} · <span class="codexCount">poured ${e.poured}</span>`
+        }</div>
+      </div>`;
     glossaryList.appendChild(item);
+  }
+
+  glossaryList.appendChild(sectionTitle("Trials"));
+  const stateLabel = { locked: "unmet", encountered: "faced", solved: "resolved", survived: "reaction survived" };
+  for (const t of view.theses) {
+    const locked = t.state === "locked";
+    const item = document.createElement("div");
+    item.className = `codexTrial trial-${t.state}`;
+    const consequence = t.def.illegal_rule?.result || "—";
+    item.innerHTML = `
+      <div class="trialName">${locked ? "A trial yet unmet" : t.def.name}</div>
+      <div class="trialMeta">${
+        locked ? "" : `consequence: <b>${consequence}</b> · <span class="trialState">${stateLabel[t.state] || t.state}</span>`
+      }</div>`;
+    glossaryList.appendChild(item);
+  }
+
+  if (view.lessons.length) {
+    glossaryList.appendChild(sectionTitle("Lessons learned"));
+    const row = document.createElement("div");
+    row.className = "codexLessons";
+    row.innerHTML = view.lessons
+      .map(([k, n]) => `<span class="lessonCrest">${String(k).replace(/_/g, " ")} ×${n}</span>`)
+      .join("");
+    glossaryList.appendChild(row);
   }
 }
 
@@ -1639,6 +1815,13 @@ function resetModifiersForLevel() {
     MODIFIERS.TEMPORAL_RETRACTION.perLevelUses;
   modState.usesLeft.EQUILIBRIUM_VESSEL =
     MODIFIERS.EQUILIBRIUM_VESSEL.perLevelUses;
+
+  // Archetype signature traits — a persistent per-trial bonus that follows your class.
+  const traits = getActiveTraits();
+  if (traits.has("momentum")) modState.usesLeft.TEMPORAL_RETRACTION += 1;   // The Vanguard
+  if (traits.has("steady_hand")) modState.usesLeft.EQUILIBRIUM_VESSEL += 1; // The Warden
+  if (traits.has("insight")) modState.usesLeft.DECOHERENCE_KEY += 1;        // The Seer
+
   modState.targeting = null;
   undoStack = [];
   renderModifiers();
@@ -2046,84 +2229,77 @@ function showOutOfMovesDM() {
 }
 
 /* ---------------- Quest-node DM (LLM) ---------------- */
+// Build the shared quest context: who you are (archetype), what the Guide remembers
+// (memory), and where you stand (chapter).
+function buildQuestContext() {
+  const { bankPrimary, bankConfidence } = inferBANK();
+  const arch = getArchetype();
+  const chapter = chapterForLevel(level);
+  const archetypePayload = arch.identity
+    ? { key: arch.current, title: arch.identity.title, essence: arch.identity.essence, tier: arch.tier, named: arch.named }
+    : null;
+  return {
+    bankPrimary, bankConfidence,
+    archetype: archetypePayload,
+    memory: selectMemoriesForDM(bankPrimary),
+    chapter: { id: chapter.id, title: chapter.title, theme: chapter.theme },
+  };
+}
+
 async function runDMIfAvailable() {
   if (!isDMLevel(level)) return;
 
   const myToken = ++dmToken;
-  const { bankPrimary, bankConfidence } = inferBANK();
-  setBankRail(bankPrimary);
+  const qc = buildQuestContext();
+  setBankRail(qc.bankPrimary);
 
   showDMOverlay();
   setSpeechTheme("dark");
 
-  const apiBase = (apiBaseEl?.value || "").trim();
-  if (!apiBase) {
-    setDMAvatar({ mood: "annoyed", seedKey: 222 });
-    setDMSpeech({
-      title: "No server.",
-      body: "You didn’t connect the lab’s brain.\nSet API Base in Settings.",
-      small: "Open Settings (⚙️) → set API Base.",
-    });
-    return;
-  }
-
   const sinTags = inferSinTags();
-  const act = Math.max(1, Math.floor((level - 1) / 5) + 1);
-
+  const act = actForLevel(level);
   const wantModifier = true;
   const foreshadowOnly =
     level >= FORESHADOW_START_LEVEL && level < STABILIZER_UNLOCK_LEVEL;
 
-  let payload;
-  try {
-    const resp = await singleFlight(
-      `quest:${runSeed}:${questId}:${level}:${bankPrimary}:${wantModifier}`,
-      () =>
-        postJSON(apiBase, "/api/quest-node", {
-          act,
-          questId,
-          level,
-          playerName: ensurePlayerName(),
-          bankPrimary,
-          bankConfidence,
-          sinTags,
-          seed: runSeed,
-          wantModifier,
-          foreshadowOnly,
-          used_voice_ids: getUsedVoiceIds(),
-        })
-    );
-    payload = resp?.payload;
-    // persist anti-repeat ids coming back from server
-if (payload?.used_voice_ids) pushUsedVoiceIds(payload.used_voice_ids);
-  } catch (e) {
-    if (myToken !== dmToken) return;
-    setDMAvatar({ mood: "furious", seedKey: 333 });
-    setDMSpeech({
-      title: "Server error.",
-      body: "The lab stuttered.\n\nFix your API, then return.",
-      small: String(e?.message || e),
-    });
-    return;
+  const apiBase = (apiBaseEl?.value || "").trim();
+  let payload = null;
+
+  if (apiBase) {
+    try {
+      const resp = await singleFlight(
+        `quest:${runSeed}:${questId}:${level}:${qc.bankPrimary}:${wantModifier}`,
+        () =>
+          postJSON(apiBase, "/api/quest-node", {
+            act, questId, level,
+            playerName: ensurePlayerName(),
+            bankPrimary: qc.bankPrimary,
+            bankConfidence: qc.bankConfidence,
+            sinTags, seed: runSeed, wantModifier, foreshadowOnly,
+            archetype: qc.archetype, memory: qc.memory, chapter: qc.chapter,
+            used_voice_ids: getUsedVoiceIds(),
+          })
+      );
+      payload = resp?.payload || null;
+      if (payload?.used_voice_ids) pushUsedVoiceIds(payload.used_voice_ids);
+    } catch (e) {
+      payload = null; // fall through to the local Guide
+    }
   }
 
   if (myToken !== dmToken) return;
+
+  // The Guide always speaks — with memory — even with no server.
   if (!payload) {
-    setDMAvatar({ mood: "annoyed", seedKey: 444 });
-    setDMSpeech({
-      title: "Empty response.",
-      body: "The lab answered with silence.",
-      small: "Check server logs.",
+    payload = localQuestNode({
+      bankPrimary: qc.bankPrimary, level, questId,
+      chapter: qc.chapter, archetype: qc.archetype, memory: qc.memory, foreshadowOnly,
     });
-    return;
   }
 
-  setDMAvatar({
-    mood: payload.dm_mood || "encouraging",
-    frame: payload.dm_frame,
-    seedKey: 555,
-  });
+  if (payload.used_memory_id) markMemoryReferenced(payload.used_memory_id);
 
+  setDMAvatar({ mood: payload.dm_mood || "encouraging", frame: payload.dm_frame, seedKey: 555 });
   if (payload.modifier) pendingModifier = payload.modifier;
 
   dmAppearCount++;
@@ -2132,10 +2308,8 @@ if (payload?.used_voice_ids) pushUsedVoiceIds(payload.used_voice_ids);
 
   setDMSpeech({
     title: payload.quest_title || "Quest",
-    body: `${payload.dm_intro || ""}\n\n${payload.dm_midpoint || ""}\n\n${
-      payload.dm_verdict || ""
-    }`,
-    small: isMajorDM(dmAppearCount) ? "Major node." : "Minor node.",
+    body: `${payload.dm_intro || ""}\n\n${payload.dm_midpoint || ""}\n\n${payload.dm_verdict || ""}`,
+    small: payload.local ? "The Guide speaks." : (isMajorDM(dmAppearCount) ? "Major node." : "Minor node."),
   });
 }
 
@@ -2586,10 +2760,14 @@ function getPatternImage(url) {
 }
 
 function resizeCanvasToCSS(canvas) {
-  const rect = canvas.getBoundingClientRect();
   const dpr = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
-  const w = Math.max(1, Math.floor(rect.width * dpr));
-  const h = Math.max(1, Math.floor(rect.height * dpr));
+  // Use layout size (clientWidth/Height), NOT getBoundingClientRect: the latter
+  // includes ancestor CSS transforms, so during the pour (which rotates the bottle)
+  // it would inflate the backing store and warp the liquid. Layout size is stable.
+  let cw = canvas.clientWidth, ch = canvas.clientHeight;
+  if (!cw || !ch) { const r = canvas.getBoundingClientRect(); cw = r.width; ch = r.height; }
+  const w = Math.max(1, Math.floor(cw * dpr));
+  const h = Math.max(1, Math.floor(ch * dpr));
   if (canvas.width !== w || canvas.height !== h) {
     canvas.width = w;
     canvas.height = h;
@@ -2665,6 +2843,207 @@ function applyAlphaMask(ctx, bottleEl, w, h, dpr) {
   ctx.restore();
 }
 
+// Resolve a segment color index to its CSS color (same rule the renderer uses).
+function colorForIdx(idx) {
+  const sym = currentElements[idx];
+  return ELEMENTS?.[sym]?.color || currentPalette[idx] || "#fff";
+}
+
+// While a pour animates, this drives fractional fills in drawBottleLiquid so the
+// source drains and the destination rises in real time. null when idle.
+// { from, to, colorIdx, amount, srcBase, dstBase, progress }
+let pourVisual = null;
+
+/* ---------- Full-screen FX canvas (pour stream, droplets, celebration) ---------- */
+let _fx = null, _fxCtx = null;
+function fxCtx() {
+  if (!_fx) {
+    _fx = document.createElement("canvas");
+    _fx.id = "fxCanvas";
+    _fx.setAttribute("aria-hidden", "true");
+    Object.assign(_fx.style, {
+      position: "fixed", inset: "0", width: "100%", height: "100%",
+      pointerEvents: "none", zIndex: "45",
+    });
+    (document.getElementById("screen") || document.body).appendChild(_fx);
+    _fxCtx = _fx.getContext("2d");
+  }
+  const dpr = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
+  const w = Math.floor(window.innerWidth * dpr);
+  const h = Math.floor(window.innerHeight * dpr);
+  if (_fx.width !== w || _fx.height !== h) { _fx.width = w; _fx.height = h; }
+  _fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0); // draw in CSS pixels
+  return _fxCtx;
+}
+function fxClear() {
+  if (_fxCtx) _fxCtx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+}
+
+// A tapered, slightly-curved liquid ribbon from a lip to a target mouth.
+function drawStream(ctx, x0, y0, x1, y1, color, alpha) {
+  const a = clamp01(alpha);
+  if (a <= 0) return;
+  const midx = (x0 + x1) / 2 + (x1 - x0) * 0.06;
+  const midy = (y0 + y1) / 2;
+  const wTop = 5.5, wBot = 3.5;
+  ctx.save();
+  ctx.globalAlpha = 0.92 * a;
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(x0 - wTop, y0);
+  ctx.quadraticCurveTo(midx - wBot, midy, x1 - wBot, y1);
+  ctx.lineTo(x1 + wBot, y1);
+  ctx.quadraticCurveTo(midx + wBot, midy, x0 + wTop, y0);
+  ctx.closePath();
+  ctx.fill();
+  // glossy highlight down the centre
+  ctx.globalAlpha = 0.5 * a;
+  ctx.strokeStyle = "rgba(255,255,255,.65)";
+  ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  ctx.moveTo(x0, y0);
+  ctx.quadraticCurveTo(midx, midy, x1, y1);
+  ctx.stroke();
+  ctx.restore();
+}
+
+/* ---------- Living liquid: meniscus + slosh (see MOTION_SPEC.md §2.5) ---------- */
+const MENISCUS_PX = 1.8;     // static curved surface (edges raised)
+const SLOSH_LAND_PX = 3.6;   // wobble amplitude when liquid lands
+const SLOSH_TAP_PX = 1.2;    // tiny jiggle on select
+const WAVE_SPEED = 7.5;      // rad/s of the surface ripple
+const bottleWave = [];       // per bottle { amp } — slosh amplitude, decays to 0
+let wavePhase = 0;
+let _lifeStop = null;
+
+// Trace a filled region whose TOP edge is a meniscus curve + sine ripple.
+function buildSurfacePath(ctx, x, w, yFlat, yBottom, amp, phase, men) {
+  const steps = 16;
+  ctx.beginPath();
+  ctx.moveTo(x, yBottom);
+  for (let s = 0; s <= steps; s++) {
+    const n = s / steps;
+    const edge = Math.pow(Math.abs(n - 0.5) * 2, 2); // 0 centre → 1 at glass
+    const py = yFlat - Math.sin(n * Math.PI * 2 + phase) * amp - men * edge;
+    ctx.lineTo(x + w * n, py);
+  }
+  ctx.lineTo(x + w, yBottom);
+  ctx.closePath();
+}
+
+// Kick a bottle's surface so it sloshes, then settles. Runs the shared ticker
+// only while something is moving (auto-stops when all settle). No-op if reduced.
+function bumpSlosh(i, amp) {
+  if (prefersReducedMotion()) return;
+  const wv = bottleWave[i] || (bottleWave[i] = { amp: 0 });
+  wv.amp = Math.max(wv.amp, amp);
+  if (_lifeStop) return;
+  _lifeStop = Ticker.add((dt) => {
+    wavePhase += dt * WAVE_SPEED;
+    let alive = false;
+    for (let k = 0; k < state.bottles.length; k++) {
+      const w2 = bottleWave[k];
+      if (!w2 || w2.amp <= 0.12) { if (w2) w2.amp = 0; continue; }
+      w2.amp = damp(w2.amp, 0, 6.5, dt);
+      alive = true;
+      if (pourVisual && (k === pourVisual.from || k === pourVisual.to)) continue;
+      drawBottleLiquid(k);
+    }
+    if (!alive && _lifeStop) { _lifeStop(); _lifeStop = null; }
+  });
+}
+
+/* ---------- Win feedback (see MOTION_SPEC.md §2.6) ---------- */
+function isComplete(i) {
+  const b = state.bottles[i] || [];
+  return b.length === state.capacity && b.every((x) => x === b[0]);
+}
+
+// A finished bottle pops + flashes a sparkle ring (fires mid-level too).
+function popBottle(i) {
+  const el = bottleEls[i];
+  if (!el || prefersReducedMotion()) return;
+  el.animate(
+    [
+      { transform: "scale(1)" },
+      { transform: "scale(1.13)" },
+      { transform: "scale(0.97)" },
+      { transform: "scale(1)" },
+    ],
+    { duration: 380, easing: "cubic-bezier(.34,1.56,.64,1)" }
+  );
+  const halo = el.querySelector(".bottleHalo");
+  if (halo) {
+    halo.animate(
+      [
+        { opacity: 0.85, transform: "scale(0.65)" },
+        { opacity: 0, transform: "scale(1.5)" },
+      ],
+      { duration: 520, easing: "ease-out" }
+    );
+  }
+  vibrate([6, 24, 6]);
+}
+
+// Level-complete: confetti burst from the solved bottles, then advance.
+function celebrateWin(headline = "Solved!") {
+  vibrate([12, 40, 12, 40, 18]);
+  showToast(headline);
+
+  let done = false;
+  let stop = null;
+  const advance = () => {
+    if (done) return;
+    done = true;
+    if (stop) stop();
+    fxClear();
+    nextLevel();
+  };
+
+  if (prefersReducedMotion()) { setTimeout(advance, 450); return; }
+
+  lockInput(1000);
+  const parts = [];
+  for (let i = 0; i < state.bottles.length; i++) {
+    const b = state.bottles[i];
+    const el = bottleEls[i];
+    if (!b || !b.length || !el) continue;
+    const r = el.getBoundingClientRect();
+    const cx = r.left + r.width / 2, cy = r.top + r.height * 0.35;
+    for (let k = 0; k < 14; k++) {
+      const ang = -Math.PI / 2 + (Math.random() * 2 - 1) * 0.9;
+      const sp = 3 + Math.random() * 6;
+      parts.push({
+        x: cx + (Math.random() * 2 - 1) * r.width * 0.3, y: cy,
+        vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp - 2,
+        r: 2 + Math.random() * 3, life: 46 + Math.random() * 24, max: 70,
+        color: colorForIdx(b[(Math.random() * b.length) | 0]),
+        rot: Math.random() * 6.28, vr: (Math.random() * 2 - 1) * 0.3,
+      });
+    }
+  }
+
+  const t0 = performance.now();
+  stop = Ticker.add((dt, now) => {
+    const ctx = fxCtx();
+    ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+    for (const p of parts) {
+      p.vy += 0.22; p.x += p.vx; p.y += p.vy; p.life -= 1; p.rot += p.vr;
+      ctx.globalAlpha = Math.max(0, p.life / p.max);
+      ctx.save();
+      ctx.translate(p.x, p.y); ctx.rotate(p.rot);
+      ctx.fillStyle = p.color;
+      ctx.fillRect(-p.r, -p.r * 0.6, p.r * 2, p.r * 1.2);
+      ctx.restore();
+    }
+    ctx.globalAlpha = 1;
+    for (let k = parts.length - 1; k >= 0; k--) if (parts[k].life <= 0) parts.splice(k, 1);
+    if (now - t0 > 780) advance();
+  });
+  // Safety net: guarantee advance even if rAF is throttled (tab backgrounded).
+  setTimeout(advance, 1100);
+}
+
 function drawBottleLiquid(i) {
   const canvas = bottleCanvases[i];
   const bottleEl = bottleEls[i];
@@ -2680,7 +3059,32 @@ function drawBottleLiquid(i) {
 
   const b = state.bottles[i] || [];
   const cap = state.capacity;
-  if (!b.length) return;
+
+  // ---- Visual stack: integer cells (bottom→top) + an optional fractional top ----
+  // Normally mirrors state; during a pour it interpolates so the source drains and
+  // the destination rises smoothly. Sealed-unknown bottles always use the exact state.
+  const isSU = !!state.sealedUnknown?.[i];
+  let cells;
+  let partialColor = null, partialFrac = 0;
+
+  if (pourVisual && !isSU && i === pourVisual.from) {
+    const visFill = Math.max(0, pourVisual.srcBase - pourVisual.amount * pourVisual.progress);
+    const full = Math.floor(visFill + 1e-4);
+    cells = b.slice(0, full);
+    const f = visFill - full;
+    if (f > 0.01 && full < b.length) { partialColor = b[full]; partialFrac = f; }
+  } else if (pourVisual && !isSU && i === pourVisual.to) {
+    const added = pourVisual.amount * pourVisual.progress;
+    const full = Math.floor(added + 1e-4);
+    cells = b.slice();
+    for (let k = 0; k < full && cells.length < cap; k++) cells.push(pourVisual.colorIdx);
+    const f = added - full;
+    if (f > 0.01 && cells.length < cap) { partialColor = pourVisual.colorIdx; partialFrac = f; }
+  } else {
+    cells = b.slice(0, cap);
+  }
+
+  if (!cells.length && partialFrac <= 0) return;
 
   const chTop = cssVarPx(bottleEl, "--ch-top", 0) * dpr;
   const chSide = cssVarPx(bottleEl, "--ch-side", 0) * dpr;
@@ -2693,84 +3097,68 @@ function drawBottleLiquid(i) {
   const cellH = innerH / cap;
 
   // Rule #3 (Sealed Unknown): revealDepthPct controls how many layers from the TOP are visible.
-  // Visible layer count is based on capacity (future-proof for different segment structures).
-  const isSU = !!state.sealedUnknown?.[i];
   const fillCount = b.length;
   const pct = Number.isFinite(state.revealDepthPct?.[i]) ? state.revealDepthPct[i] : 1;
   const visibleLayersFromTop = isSU
     ? Math.max(1, Math.min(cap, Math.ceil(Math.max(0, Math.min(1, pct)) * cap)))
     : cap;
   const visibleCount = Math.min(fillCount, visibleLayersFromTop);
-  const hiddenBelow = Math.max(0, fillCount - visibleCount);
+  const hiddenBelow = isSU ? Math.max(0, fillCount - visibleCount) : 0;
 
-  const tilt = bottleTiltRad[i] || 0;
-  const slant = Math.tan(tilt) * (innerW * 0.18);
+  const surfAmp = (bottleWave[i]?.amp || 0) * dpr;
+  const menPx = MENISCUS_PX * dpr;
+  const phase = wavePhase + i * 0.7;
 
-  for (let s = 0; s < cap; s++) {
-    const idx = b[s] ?? null;
-    if (idx === null || idx === undefined) continue;
-
-    // Clouded segments: hide identity below the currently visible top layers.
-    // Note: segments still have real values; only rendering is obscured.
+  const drawCell = (s, idx, isTopMost, frac) => {
+    if (idx === null || idx === undefined) return;
     const isClouded = isSU && s < hiddenBelow;
-
-    const sym = currentElements[idx];
-    const el = ELEMENTS?.[sym];
-    let fill = el?.color || currentPalette[idx] || "#fff";
+    let fill = colorForIdx(idx);
     if (isClouded) fill = "rgba(120,130,150,.55)";
-    const role = el?.role || "";
-    const texUrl = getRoleTextureUrl(role);
-    const img = getPatternImage(texUrl);
+    const img = getPatternImage(
+      getRoleTextureUrl(ELEMENTS?.[currentElements[idx]]?.role || "")
+    );
 
-    const yBottom = innerY + (innerH - (s + 1) * cellH);
-    const yTop = innerY + (innerH - s * cellH);
+    const thisH = cellH * (frac ?? 1);
+    const cellBottom = innerY + (innerH - s * cellH);
+    const yTop = cellBottom - thisH;
 
-    ctx.fillStyle = fill;
-    ctx.fillRect(innerX, yBottom, innerW, cellH);
+    // The topmost surface gets a meniscus curve + sine slosh; clip so the fill and
+    // texture never bleed above the (moving) liquid line.
+    const wavy = isTopMost && !isClouded;
+    const lift = wavy ? surfAmp + menPx + 2 : 0;
 
-    const isTopMost = s === b.length - 1;
-    if (isTopMost && Math.abs(tilt) > 0.001) {
-      ctx.save();
-      ctx.beginPath();
-
-      const sgn = tilt >= 0 ? 1 : -1;
-      const dx = Math.max(-cellH * 0.6, Math.min(cellH * 0.6, slant));
-
-      const yL = yTop + (sgn > 0 ? Math.abs(dx) : 0);
-      const yR = yTop + (sgn > 0 ? 0 : Math.abs(dx));
-
-      ctx.moveTo(innerX, yBottom);
-      ctx.lineTo(innerX, yL);
-      ctx.lineTo(innerX + innerW, yR);
-      ctx.lineTo(innerX + innerW, yBottom);
-      ctx.closePath();
+    ctx.save();
+    if (wavy) {
+      buildSurfacePath(ctx, innerX, innerW, yTop, cellBottom, surfAmp, phase, menPx);
       ctx.clip();
-
-      ctx.fillStyle = fill;
-      ctx.fillRect(innerX, yBottom, innerW, cellH + Math.abs(dx) + 2);
-      ctx.restore();
     }
+    ctx.fillStyle = fill;
+    ctx.fillRect(innerX, yTop - lift, innerW, thisH + lift);
 
-    // Extra fog veil for clouded layers
     if (isClouded) {
-      ctx.save();
       ctx.globalAlpha = 0.35;
       ctx.fillStyle = "rgba(10,14,22,.65)";
-      ctx.fillRect(innerX, yBottom, innerW, cellH);
-      ctx.restore();
+      ctx.fillRect(innerX, yTop, innerW, thisH);
+      ctx.globalAlpha = 1;
     }
-
     if (img && img.complete && img.naturalWidth > 0) {
       const pat = ctx.createPattern(img, "repeat");
       if (pat) {
-        ctx.save();
         ctx.globalAlpha = isClouded ? 0.10 : 1.0;
         ctx.fillStyle = pat;
-        ctx.fillRect(innerX, yBottom, innerW, cellH);
-        ctx.restore();
+        ctx.fillRect(innerX, yTop - lift, innerW, thisH + lift);
+        ctx.globalAlpha = 1;
       }
     }
+    ctx.restore();
+  };
+
+  const nCells = cells.length;
+  for (let s = 0; s < nCells; s++) {
+    const isTop = partialFrac <= 0 && s === nCells - 1;
+    drawCell(s, cells[s], isTop, 1);
   }
+  if (partialFrac > 0) drawCell(nCells, partialColor, true, partialFrac);
 
   ctx.save();
   ctx.globalAlpha = 0.22;
@@ -2817,6 +3205,132 @@ let punishedThisLevel = false;
 // Rule #2 telemetry: track keystone bottle fill progress (designated bottle only)
 let lastKeystoneProgress = null;
 
+/* ---------------- Quest progression: level-end + unlock beats ---------------- */
+let pendingArchetypeReveal = null;
+
+function levelEndContext(result) {
+  const { bankPrimary } = inferBANK();
+  return {
+    result,
+    level,
+    thesisKey: currentThesisKey,
+    elementsInPlay: [...new Set(currentElements)].filter(Boolean),
+    pours: levelPours,
+    bankVote: bankPrimary,
+    trapLive: level >= STABILIZER_UNLOCK_LEVEL,
+    cleanLevel: levelInvalid === 0,
+    struggled: levelInvalid >= 6,
+    sig: { moves: sig.moves, invalid: sig.invalid, undos: sig.undos, resets: sig.resets },
+  };
+}
+
+// Records the level into the save; queues an archetype reveal only on a clean win.
+// Returns the non-archetype unlocks (mastery / trial) for headline/toast.
+function handleLevelEnd(result) {
+  const res = recordLevelEnd(levelEndContext(result));
+  const unlocks = res.unlocks || [];
+  const arche = unlocks.find((u) => String(u.type).startsWith("archetype_"));
+  if (arche && result === "win") pendingArchetypeReveal = arche;
+  return unlocks.filter((u) => !String(u.type).startsWith("archetype_"));
+}
+
+function rankUnlock(u) {
+  if (u.type === "thesis") return u.state === "survived" ? 5 : 4;
+  if (u.type === "mastery") return 2;
+  return 1;
+}
+function pickHeadlineUnlock(unlocks) {
+  if (!unlocks || !unlocks.length) return null;
+  return unlocks.slice().sort((a, b) => rankUnlock(b) - rankUnlock(a))[0];
+}
+function unlockLabel(u) {
+  if (!u) return null;
+  if (u.type === "mastery") return `Mastery — ${u.name}`;
+  if (u.type === "thesis")
+    return u.state === "survived" ? `Reaction survived — ${u.name}` : `Trial resolved — ${u.name}`;
+  return null;
+}
+
+// The Naming Rite / archetype beat — the Guide names (or re-names, or exalts) your class.
+function showArchetypeReveal(u) {
+  const arch = ARCHETYPES[u.archetype];
+  if (!arch) return;
+  dmToken++;
+  showDMOverlay();
+  setSpeechTheme("dark");
+  setDMAvatar({
+    mood: u.type === "archetype_shift" ? "amused" : "impressed",
+    seedKey: 4242,
+  });
+  const title =
+    u.type === "archetype_shift" ? "You have changed."
+    : u.type === "archetype_ascended" ? "You have ascended."
+    : "I name you.";
+  const body =
+    u.type === "archetype_shift"
+      ? `I have watched you become someone new.\n\nYou are ${arch.title} now — one of ${arch.essence}.\n\n${arch.trait.name}: ${arch.trait.blurb}`
+      : u.type === "archetype_ascended"
+      ? `You have walked this path far enough that it has become you.\n\n${arch.title}, ascended. ${arch.trait.name} runs deep now.`
+      : `I have watched your hands long enough to know what you are.\n\nYou are ${arch.title} — one of ${arch.essence}.\n\nCarry this: ${arch.trait.name}. ${arch.trait.blurb}`;
+  setDMSpeech({ title, body, small: "Your nature is set — though it can still change." });
+  vibrate([10, 40, 10, 40, 20]);
+}
+
+function flushPendingArchetypeReveal() {
+  if (!pendingArchetypeReveal) return;
+  const reveal = pendingArchetypeReveal;
+  pendingArchetypeReveal = null;
+  setTimeout(() => showArchetypeReveal(reveal), 450);
+  return true;
+}
+
+/* ---------------- Chapters (narrative beats) ---------------- */
+// If this level crosses into a new chapter, update the save and return the
+// chapter; else null. (Chapter I on level 1 matches the default, so no beat.)
+function enteringNewChapter() {
+  const ch = chapterForLevel(level);
+  const save = getSave();
+  if (save.chapters.currentId === ch.id) return null;
+  patchSave((s) => {
+    s.chapters.currentId = ch.id;
+    if (!s.chapters.reached.includes(ch.id)) s.chapters.reached.push(ch.id);
+  });
+  return ch;
+}
+
+// Full-screen title card, then the Guide's monologue for the new chapter.
+function showChapterBeat(ch) {
+  const openMonologue = () => {
+    const arch = getArchetype();
+    const mono = localChapterMonologue({
+      chapter: ch,
+      archetypeTitle: arch.identity?.title || null,
+      memory: selectMemoriesForDM(arch.current),
+    });
+    dmToken++;
+    showDMOverlay();
+    setSpeechTheme("dark");
+    setDMAvatar({ mood: "encouraging", seedKey: 8080 });
+    setDMSpeech({ title: mono.title, body: mono.body, small: "A new chapter." });
+  };
+
+  if (!chapterCard) { openMonologue(); return; }
+
+  const reduced = prefersReducedMotion();
+  chapterCardId.textContent = ch.id;
+  chapterCardTitle.textContent = ch.title;
+  chapterCardEpigraph.textContent = ch.epigraph || "";
+  requestAnimationFrame(() => chapterCard.classList.add("show"));
+  chapterCard.setAttribute("aria-hidden", "false");
+  if (!reduced) vibrate([8, 30, 8]);
+
+  setTimeout(() => {
+    chapterCard.classList.remove("show");
+    chapterCard.setAttribute("aria-hidden", "true");
+    setTimeout(openMonologue, reduced ? 160 : 520);
+  }, reduced ? 1100 : 2600);
+}
+
 function applyPourState(from, to) {
   pushUndoSnapshot();
   playSFX(SFX.bottlePour);
@@ -2827,6 +3341,9 @@ function applyPourState(from, to) {
   const space = state.capacity - b.length;
   const amount = Math.min(run, space);
 
+  // Codex: tally which element was poured, and how much, this level.
+  const movedSym = currentElements[topColor(a)];
+  if (movedSym && amount > 0) levelPours[movedSym] = (levelPours[movedSym] || 0) + amount;
 
   // telemetry: pour execute (movedCount known here)
   pushTelemetry({
@@ -2912,13 +3429,16 @@ function applyPourState(from, to) {
       invalid: sig.invalid,
       undos: sig.undos,
     });
-    showToast("Solved. Next level.");
-    nextLevel();
+    const winUnlocks = handleLevelEnd("win");
+    const headline = unlockLabel(pickHeadlineUnlock(winUnlocks)) || "Solved!";
+    celebrateWin(headline);
     return true;
   }
 
   render();
   redrawAllBottles();
+
+  if (typeof to === "number" && isComplete(to)) popBottle(to);
 
   const softDead = isSoftDeadlocked();
   if (!isSolved() && (!hasAnyPlayableMove() || softDead)) {
@@ -2932,6 +3452,9 @@ function applyPourState(from, to) {
       invalid: sig.invalid,
       undos: sig.undos,
     });
+    const deadUnlocks = handleLevelEnd(softDead ? "soft_deadlock" : "deadlock");
+    const topDead = pickHeadlineUnlock(deadUnlocks);
+    if (topDead) showToast(unlockLabel(topDead));
     showOutOfMovesDM();
   }
 
@@ -2948,67 +3471,189 @@ function invalidWiggle(i) {
   setTimeout(() => el.classList.remove("wiggle"), 380);
 }
 
+function mixPose(p, q, k) {
+  return { x: lerp(p.x, q.x, k), y: lerp(p.y, q.y, k), r: lerp(p.r, q.r, k) };
+}
+
+// Classic tilt-pour: the source leans its lip over the target, a liquid stream
+// arcs across while both levels move in real time, then it lands and settles.
 async function animateTransferThenPour(from, to) {
   const aEl = bottleEls[from];
   const bEl = bottleEls[to];
   if (!aEl || !bEl) return applyPourState(from, to);
 
-  lockInput(MOVE_ANIM_MS + INPUT_LOCK_PADDING_MS);
+  // What moves + its colour, from logical state BEFORE we commit anything.
+  const src = state.bottles[from];
+  const amount = Math.min(topRunCount(src), state.capacity - state.bottles[to].length);
+  if (amount <= 0) return applyPourState(from, to);
+  const colorIdx = src[src.length - 1];
+  const color = colorForIdx(colorIdx);
+
+  if (prefersReducedMotion()) return applyPourState(from, to); // instant commit
+
+  lockInput(POUR_TOTAL_MS + INPUT_LOCK_PADDING_MS);
 
   const a = aEl.getBoundingClientRect();
   const b = bEl.getBoundingClientRect();
-  const dx = b.left + b.width * 0.5 - (a.left + a.width * 0.5);
-  const dy = b.top + b.height * 0.25 - (a.top + a.height * 0.25);
+  const cx = a.left + a.width * 0.5;
+  const cy = a.top + a.height * 0.5;
+  const dir = b.left + b.width * 0.5 >= cx ? 1 : -1;
 
-  const dir = dx >= 0 ? 1 : -1;
-  const tiltDeg = dir * TILT_MAX_DEG;
-  const tiltRad = (tiltDeg * Math.PI) / 180;
+  const REST = { x: 0, y: 0, r: 0 };
+  const WIND = { x: 0, y: -a.height * 0.06, r: -dir * 5 }; // anticipation wind-up
+  const POUR = {
+    x: b.left + b.width * 0.5 - cx - dir * (a.width * 0.5),
+    y: b.top - cy - a.height * 0.5,
+    r: dir * POUR_TILT_DEG,
+  };
+  const mouthX = b.left + b.width * 0.5;
+  const mouthY = b.top + b.height * 0.14;
 
-  const keyframes = [
-    { transform: `translate3d(0,0,0) rotate(0deg)`, offset: 0 },
-    {
-      transform: `translate3d(${dx}px,${dy}px,0) rotate(${tiltDeg}deg)`,
-      offset: 0.38,
-    },
-    {
-      transform: `translate3d(${dx}px,${dy}px,0) rotate(${tiltDeg}deg)`,
-      offset: 0.7,
-    },
-    { transform: `translate3d(0,0,0) rotate(0deg)`, offset: 1 },
-  ];
-  const timing = {
-    duration: MOVE_ANIM_MS,
-    easing: "cubic-bezier(.15,.9,.15,1)",
-    fill: "none",
+  pourVisual = {
+    from, to, colorIdx, amount,
+    srcBase: src.length, dstBase: state.bottles[to].length, progress: 0,
   };
 
-  const t0 = performance.now();
-  const dur = MOVE_ANIM_MS;
+  const prevZ = aEl.style.zIndex;
+  aEl.style.transition = "none";
+  aEl.style.zIndex = "44";
+  aEl.style.willChange = "transform";
 
-  const anim = aEl.animate(keyframes, timing);
-
-  let raf = 0;
-  const tick = (now) => {
-    const t = (now - t0) / dur;
-    const peak = Math.sin(Math.max(0, Math.min(1, t)) * Math.PI);
-    bottleTiltRad[from] = tiltRad * peak;
-    drawBottleLiquid(from);
-    raf = requestAnimationFrame(tick);
+  const poseAt = (t) => {
+    if (t < 0.12) return mixPose(REST, WIND, easeOutQuart(t / 0.12));
+    if (t < POUR_FLOW_START)
+      return mixPose(WIND, POUR, easeOutQuart((t - 0.12) / (POUR_FLOW_START - 0.12)));
+    if (t < POUR_FLOW_END) return POUR;
+    return mixPose(POUR, REST, easeInOutQuart((t - POUR_FLOW_END) / (1 - POUR_FLOW_END)));
   };
-  raf = requestAnimationFrame(tick);
 
-  try {
-    await anim.finished;
-  } catch {}
+  const drops = [];
+  let dropClock = 0, landed = false;
 
-  if (raf) cancelAnimationFrame(raf);
-  bottleTiltRad[from] = 0;
-  drawBottleLiquid(from);
+  await new Promise((resolve) => {
+    let stopped = false;
+    const done = () => { if (!stopped) { stopped = true; resolve(); } };
+    const t0 = performance.now();
+    const frame = (now) => {
+      if (stopped) return;
+      const t = clamp01((now - t0) / POUR_TOTAL_MS);
+
+      const p = poseAt(t);
+      aEl.style.transform = `translate(${p.x}px, ${p.y}px) rotate(${p.r}deg)`;
+
+      let prog = 0;
+      if (t >= POUR_FLOW_START && t < POUR_FLOW_END)
+        prog = clamp01((t - POUR_FLOW_START) / (POUR_FLOW_END - POUR_FLOW_START));
+      else if (t >= POUR_FLOW_END) prog = 1;
+      pourVisual.progress = prog;
+      drawBottleLiquid(from);
+      drawBottleLiquid(to);
+
+      // Lip = top-centre of the tilted source, in screen space.
+      const rad = (p.r * Math.PI) / 180;
+      const lipX = cx + p.x + a.height * 0.5 * Math.sin(rad);
+      const lipY = cy + p.y - a.height * 0.5 * Math.cos(rad);
+
+      const ctx = fxCtx();
+      ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+
+      const flowing = t >= POUR_FLOW_START - 0.04 && t <= POUR_FLOW_END + 0.02;
+      if (flowing) {
+        const fade = Math.min(
+          clamp01((t - (POUR_FLOW_START - 0.04)) / 0.06),
+          clamp01((POUR_FLOW_END + 0.02 - t) / 0.06)
+        );
+        drawStream(ctx, lipX, lipY, mouthX, mouthY, color, fade);
+        if (prog > 0.02 && prog < 0.98 && ++dropClock % 3 === 0) {
+          drops.push({
+            x: mouthX + (Math.random() * 2 - 1) * b.width * 0.16, y: mouthY,
+            vx: (Math.random() * 2 - 1) * 0.8, vy: -(1 + Math.random() * 1.4),
+            r: 1.4 + Math.random() * 1.8, life: 26 + Math.random() * 12, max: 38,
+          });
+        }
+      }
+
+      if (!landed && t >= POUR_FLOW_END) {
+        landed = true;
+        for (let k = 0; k < 6; k++) {
+          const sp = 1.4 + Math.random() * 2.2;
+          drops.push({
+            x: mouthX + (Math.random() * 2 - 1) * b.width * 0.2, y: mouthY,
+            vx: (Math.random() * 2 - 1) * sp, vy: -(1 + Math.random() * 2),
+            r: 1.4 + Math.random() * 2, life: 22 + Math.random() * 12, max: 34,
+          });
+        }
+        bEl.style.transformOrigin = "50% 100%";
+        bEl.animate(
+          [
+            { transform: "scaleY(1) scaleX(1)" },
+            { transform: "scaleY(1.08) scaleX(0.97)" },
+            { transform: "scaleY(0.96) scaleX(1.02)" },
+            { transform: "scaleY(1) scaleX(1)" },
+          ],
+          { duration: 300, easing: "ease-out" }
+        );
+        vibrate(9);
+      }
+
+      for (const d of drops) {
+        d.vy += 0.35; d.x += d.vx; d.y += d.vy; d.life -= 1;
+        ctx.globalAlpha = Math.max(0, d.life / d.max);
+        ctx.fillStyle = color;
+        ctx.beginPath(); ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      for (let k = drops.length - 1; k >= 0; k--) if (drops[k].life <= 0) drops.splice(k, 1);
+
+      if (t < 1) requestAnimationFrame(frame);
+      else done();
+    };
+    requestAnimationFrame(frame);
+    setTimeout(done, POUR_TOTAL_MS + 500); // safety net if rAF is throttled (tab hidden)
+  });
+
+  pourVisual = null;
+  fxClear();
+  aEl.style.transform = "";
+  aEl.style.transition = "";
+  aEl.style.zIndex = prevZ || "";
+  aEl.style.willChange = "";
 
   applyPourState(from, to);
+  bumpSlosh(to, SLOSH_LAND_PX); // destination liquid settles with a wobble
 }
 
 /* ---------------- Render bottles ---------------- */
+
+// Toggle per-bottle state classes. Used both when building fresh elements and
+// when syncing existing ones (so CSS lift/glow transitions can actually run).
+function setBottleStateClasses(el, i) {
+  if (!el) return;
+  el.classList.toggle("selected", state.selected === i);
+  el.classList.toggle("locked", !!state.locked[i]);
+  el.classList.toggle("hiddenSegs", !!state.hiddenSegs[i]);
+  el.classList.toggle("sealedUnknown", !!state.sealedUnknown?.[i]);
+  el.classList.toggle("partiallyRevealed", (state.revealDepthPct?.[i] ?? 1) < 1);
+  el.classList.toggle(
+    "keystoneTarget",
+    state.keystone?.bottleIndex === i && !state.keystone?.unlocked
+  );
+  const stg = instabilityStage[i] || 0;
+  el.classList.toggle("unstable1", stg === 1);
+  el.classList.toggle("unstable2", stg === 2);
+  el.classList.toggle("unstable3", stg >= 3);
+}
+
+// Re-sync state classes on the EXISTING bottle elements without a DOM teardown,
+// so selection lift/glow animates instead of snapping. Cheaper than render() too.
+function syncBottleClasses() {
+  for (let i = 0; i < bottleEls.length; i++) setBottleStateClasses(bottleEls[i], i);
+}
+
+// Set by startLevel so the staggered entrance only plays on a fresh level load,
+// not on every mid-level re-render (pour result, undo, modifier apply, …).
+let pendingEntrance = false;
+
 function render() {
   grid.innerHTML = "";
   bottleEls.length = 0;
@@ -3023,17 +3668,7 @@ function render() {
     bottleEls[i] = bottle;
     bottleTiltRad[i] = 0;
 
-    if (state.selected === i) bottle.classList.add("selected");
-    if (state.locked[i]) bottle.classList.add("locked");
-    if (state.hiddenSegs[i]) bottle.classList.add("hiddenSegs");
-    if (state.sealedUnknown?.[i]) bottle.classList.add("sealedUnknown");
-    if ((state.revealDepthPct?.[i] ?? 1) < 1) bottle.classList.add("partiallyRevealed");
-    if (state.keystone?.bottleIndex === i && !state.keystone?.unlocked) bottle.classList.add("keystoneTarget");
-
-    const stg = instabilityStage[i] || 0;
-    if (stg === 1) bottle.classList.add("unstable1");
-    if (stg === 2) bottle.classList.add("unstable2");
-    if (stg >= 3) bottle.classList.add("unstable3");
+    setBottleStateClasses(bottle, i);
 
     bottle.addEventListener("pointerdown", () => bottle.classList.add("pressed"));
     const clearPressed = () => bottle.classList.remove("pressed");
@@ -3060,6 +3695,25 @@ function render() {
 
     grid.appendChild(bottle);
   }
+
+  // Staggered pop-in on a fresh level (WAAPI so it never fights the liquid canvas).
+  if (pendingEntrance && !prefersReducedMotion()) {
+    for (let i = 0; i < bottleEls.length; i++) {
+      bottleEls[i].animate(
+        [
+          { opacity: 0, transform: "translateY(16px) scale(.9)" },
+          { opacity: 1, transform: "translateY(0) scale(1)" },
+        ],
+        {
+          duration: 420,
+          delay: i * 45,
+          easing: "cubic-bezier(.34, 1.56, .64, 1)",
+          fill: "backwards",
+        }
+      );
+    }
+  }
+  pendingEntrance = false;
 
   requestAnimationFrame(() => {
     redrawAllBottles();
@@ -3117,15 +3771,14 @@ uncorkAllCorkedBottles("deco");
 
   if (state.selected < 0) {
     state.selected = i;
-    render();
-    redrawAllBottles();
+    syncBottleClasses();
+    bumpSlosh(i, SLOSH_TAP_PX);
     return;
   }
 
   if (state.selected === i) {
     state.selected = -1;
-    render();
-    redrawAllBottles();
+    syncBottleClasses();
     return;
   }
 
@@ -3133,8 +3786,7 @@ uncorkAllCorkedBottles("deco");
   const to = i;
 
   state.selected = -1;
-  render();
-  redrawAllBottles();
+  syncBottleClasses();
 
   // telemetry: pour attempt (player)
   const _pourInfo = canPourInfo(from, to);
@@ -3184,6 +3836,8 @@ function startLevel() {
   punishedThisLevel = false;
   levelInvalid = 0;
   lastKeystoneProgress = null;
+  levelPours = {};
+  levelCollapsed = false;
 
   resetModifiersForLevel();
 
@@ -3211,16 +3865,27 @@ function startLevel() {
 
   initInstabilityForLevel();
 
+  pendingEntrance = true;
   render();
   syncInfoPanel();
   redrawAllBottles();
 
-  runDMIfAvailable();
+  // One beat per level transition, in priority order: Naming Rite → Chapter → DM.
+  // enteringNewChapter() updates the save even when its card is preempted.
+  const newChapter = enteringNewChapter();
+  if (flushPendingArchetypeReveal()) {
+    // Naming Rite is showing this level.
+  } else if (newChapter) {
+    showChapterBeat(newChapter);
+  } else {
+    runDMIfAvailable();
+  }
 }
 
 function nextLevel() {
   level++;
   questId++;
+  persistProgress();
   startLevel();
 }
 
@@ -3232,6 +3897,13 @@ devBtn.addEventListener("click", () => {
 glossaryBtn.addEventListener("click", () => {
   renderGlossary();
   glossary.showModal();
+});
+
+chronicleBtn?.addEventListener("click", (e) => {
+  e.preventDefault();
+  try { settings?.close?.(); } catch {}
+  renderChronicle();
+  chronicleEl?.showModal();
 });
 
 bankRail.addEventListener("click", () => {
@@ -3294,6 +3966,7 @@ Try not to disappoint me twice.`,
     localStorage.removeItem(SIN_QUEUE_KEY);
     localStorage.removeItem(SPEECH_THEME_KEY);
     localStorage.removeItem(API_BASE_KEY);
+    resetSave(); // wipe the persistent quest save (progress, archetype, codex, chronicle, chapters)
     location.reload();
   }, 650);
 }
@@ -3313,6 +3986,7 @@ retryLevelBtn?.addEventListener("click", () => {
 /* ---------------- Boot ---------------- */
 function boot() {
   setSpeechTheme(getSpeechTheme());
+  persistProgress();
   syncInfoPanel();
 
   startLevel();
