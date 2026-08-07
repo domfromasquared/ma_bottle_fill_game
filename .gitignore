@@ -1,0 +1,14 @@
+# macOS Finder metadata
+.DS_Store
+**/.DS_Store
+
+# Node
+node_modules/
+npm-debug.log*
+
+# Secrets / local env
+.env
+.env.*
+
+# Logs
+*.log
