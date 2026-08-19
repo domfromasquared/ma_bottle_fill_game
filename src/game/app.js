@@ -3507,7 +3507,16 @@ async function animateTransferThenPour(from, to) {
     r: dir * POUR_TILT_DEG,
   };
   const mouthX = b.left + b.width * 0.5;
-  const mouthY = b.top + b.height * 0.14;
+  // Destination liquid surface (screen CSS px). The stream targets THIS — not a
+  // fixed point near the rim — so it reaches down into the bottle and shortens
+  // as the rising level comes up to meet the falling liquid. This matches, to
+  // the pixel, where drawBottleLiquid() paints the top of the liquid.
+  const dstChTop = cssVarPx(bEl, "--ch-top", 0);
+  const dstChBottom = cssVarPx(bEl, "--ch-bottom", 0);
+  const dstChamberBottom = b.top + b.height - dstChBottom;
+  const dstCellH = (b.height - dstChTop - dstChBottom) / state.capacity;
+  const dstBaseFill = state.bottles[to].length;
+  const surfaceYAt = (pr) => dstChamberBottom - (dstBaseFill + amount * pr) * dstCellH;
 
   pourVisual = {
     from, to, colorIdx, amount,
@@ -3549,6 +3558,9 @@ async function animateTransferThenPour(from, to) {
       drawBottleLiquid(from);
       drawBottleLiquid(to);
 
+      // Where the falling liquid meets the rising pool inside the destination.
+      const surfaceY = surfaceYAt(prog);
+
       // Lip = top-centre of the tilted source, in screen space.
       const rad = (p.r * Math.PI) / 180;
       const lipX = cx + p.x + a.height * 0.5 * Math.sin(rad);
@@ -3563,10 +3575,10 @@ async function animateTransferThenPour(from, to) {
           clamp01((t - (POUR_FLOW_START - 0.04)) / 0.06),
           clamp01((POUR_FLOW_END + 0.02 - t) / 0.06)
         );
-        drawStream(ctx, lipX, lipY, mouthX, mouthY, color, fade);
+        drawStream(ctx, lipX, lipY, mouthX, surfaceY, color, fade);
         if (prog > 0.02 && prog < 0.98 && ++dropClock % 3 === 0) {
           drops.push({
-            x: mouthX + (Math.random() * 2 - 1) * b.width * 0.16, y: mouthY,
+            x: mouthX + (Math.random() * 2 - 1) * b.width * 0.16, y: surfaceY,
             vx: (Math.random() * 2 - 1) * 0.8, vy: -(1 + Math.random() * 1.4),
             r: 1.4 + Math.random() * 1.8, life: 26 + Math.random() * 12, max: 38,
           });
@@ -3578,7 +3590,7 @@ async function animateTransferThenPour(from, to) {
         for (let k = 0; k < 6; k++) {
           const sp = 1.4 + Math.random() * 2.2;
           drops.push({
-            x: mouthX + (Math.random() * 2 - 1) * b.width * 0.2, y: mouthY,
+            x: mouthX + (Math.random() * 2 - 1) * b.width * 0.2, y: surfaceY,
             vx: (Math.random() * 2 - 1) * sp, vy: -(1 + Math.random() * 2),
             r: 1.4 + Math.random() * 2, life: 22 + Math.random() * 12, max: 34,
           });
