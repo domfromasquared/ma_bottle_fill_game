@@ -1,6 +1,6 @@
-import "./bankInference.js";
-
 // src/game/app.js
+// The heavyweight BANK profiler (bankInference.js) is dev-only and no longer
+// eagerly parsed on load — call window.loadBankProfiler() to pull it in on demand.
 import { ELEMENTS, THESES } from "../../element_schema.js";
 import { getJSON, setJSON, setNum } from "../utils/storage.js";
 import { makeRng, hashSeed, randInt } from "../utils/rng.js";
@@ -114,6 +114,10 @@ window.maExportTelemetry = function maExportTelemetry() {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2500);
 };
+
+// Dev-only: lazily load the heavyweight BANK profiler when a console needs it
+// (keeps ~16KB out of the initial parse). Usage: await window.loadBankProfiler().
+window.loadBankProfiler = () => import("./bankInference.js");
 
 function bottleTypeForTelemetry(i) {
   const b = state.bottles[i] || [];
@@ -3777,10 +3781,8 @@ function render() {
     }
   }
   pendingEntrance = false;
-
-  requestAnimationFrame(() => {
-    redrawAllBottles();
-  });
+  // No redraw here: every render() caller calls redrawAllBottles() synchronously
+  // right after, so a second rAF pass would just draw every bottle twice.
 }
 
 /* ---------------- Input ---------------- */
