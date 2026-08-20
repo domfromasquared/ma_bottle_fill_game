@@ -47,13 +47,33 @@ function telemetryIsOff() {
   return localStorage.getItem("maTelemetryOff") === "1";
 }
 
+// In-memory telemetry buffer (loaded once), persisted to localStorage on a
+// debounce. Previously every gameplay event did a full read+parse+stringify+write
+// of up to 1000 events synchronously on the interaction path — pure jank.
+let _telemetryBuf = null;
+let _telemetryDirty = false;
+let _telemetryTimer = null;
+
 function getTelemetry() {
+  if (_telemetryBuf) return _telemetryBuf;
   try {
     const raw = localStorage.getItem(TELEMETRY_KEY);
     const arr = raw ? JSON.parse(raw) : [];
-    return Array.isArray(arr) ? arr : [];
+    _telemetryBuf = Array.isArray(arr) ? arr : [];
   } catch {
-    return [];
+    _telemetryBuf = [];
+  }
+  return _telemetryBuf;
+}
+
+function flushTelemetry() {
+  if (_telemetryTimer) { clearTimeout(_telemetryTimer); _telemetryTimer = null; }
+  if (!_telemetryDirty || !_telemetryBuf) return;
+  _telemetryDirty = false;
+  try {
+    localStorage.setItem(TELEMETRY_KEY, JSON.stringify(_telemetryBuf));
+  } catch {
+    // ignore quota errors
   }
 }
 
@@ -70,11 +90,16 @@ function pushTelemetry(evt) {
   const arr = getTelemetry();
   arr.push(e);
   if (arr.length > TELEMETRY_MAX) arr.splice(0, arr.length - TELEMETRY_MAX);
-  try {
-    localStorage.setItem(TELEMETRY_KEY, JSON.stringify(arr));
-  } catch {
-    // ignore quota errors
-  }
+  _telemetryDirty = true;
+  if (!_telemetryTimer) _telemetryTimer = setTimeout(flushTelemetry, 2000);
+}
+
+// Persist immediately when the tab is hidden/closed so buffered events aren't lost.
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", flushTelemetry);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) flushTelemetry();
+  });
 }
 
 window.maExportTelemetry = function maExportTelemetry() {
@@ -2759,20 +2784,46 @@ function getPatternImage(url) {
   return img;
 }
 
+// Cache one CanvasPattern per texture URL. Patterns are context-independent (per
+// spec), so we build them once from a shared offscreen context and reuse across
+// every bottle canvas — instead of ctx.createPattern() for each cell each frame.
+const _patternCache = new Map();
+let _patternCtx = null;
+function getCellPattern(img, url) {
+  if (!img || !img.complete || !img.naturalWidth) return null;
+  const cached = _patternCache.get(url);
+  if (cached) return cached;
+  if (!_patternCtx) _patternCtx = document.createElement("canvas").getContext("2d");
+  const pat = _patternCtx.createPattern(img, "repeat");
+  if (pat) _patternCache.set(url, pat);
+  return pat;
+}
+
+// Bumped on any resize/orientation change to invalidate cached canvas dimensions.
+let _canvasSizeEpoch = 0;
+
 function resizeCanvasToCSS(canvas) {
+  // Cached measurement — bottle size is stable within a level, so avoid a
+  // clientWidth/Height layout read on every per-frame redraw (pour/slosh).
+  if (canvas._sizeEpoch === _canvasSizeEpoch && canvas._cssDims) return canvas._cssDims;
+
   const dpr = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
   // Use layout size (clientWidth/Height), NOT getBoundingClientRect: the latter
   // includes ancestor CSS transforms, so during the pour (which rotates the bottle)
   // it would inflate the backing store and warp the liquid. Layout size is stable.
   let cw = canvas.clientWidth, ch = canvas.clientHeight;
-  if (!cw || !ch) { const r = canvas.getBoundingClientRect(); cw = r.width; ch = r.height; }
+  const laidOut = cw > 0 && ch > 0;
+  if (!laidOut) { const r = canvas.getBoundingClientRect(); cw = r.width; ch = r.height; }
   const w = Math.max(1, Math.floor(cw * dpr));
   const h = Math.max(1, Math.floor(ch * dpr));
   if (canvas.width !== w || canvas.height !== h) {
     canvas.width = w;
     canvas.height = h;
   }
-  return { w, h, dpr };
+  const dims = { w, h, dpr };
+  // Only cache real measurements — if the element wasn't laid out yet, re-measure next call.
+  if (laidOut) { canvas._cssDims = dims; canvas._sizeEpoch = _canvasSizeEpoch; }
+  return dims;
 }
 
 /* ---------- Alpha mask: match bottle art "contain + center bottom" ---------- */
@@ -3114,9 +3165,8 @@ function drawBottleLiquid(i) {
     const isClouded = isSU && s < hiddenBelow;
     let fill = colorForIdx(idx);
     if (isClouded) fill = "rgba(120,130,150,.55)";
-    const img = getPatternImage(
-      getRoleTextureUrl(ELEMENTS?.[currentElements[idx]]?.role || "")
-    );
+    const texUrl = getRoleTextureUrl(ELEMENTS?.[currentElements[idx]]?.role || "");
+    const img = getPatternImage(texUrl);
 
     const thisH = cellH * (frac ?? 1);
     const cellBottom = innerY + (innerH - s * cellH);
@@ -3142,7 +3192,7 @@ function drawBottleLiquid(i) {
       ctx.globalAlpha = 1;
     }
     if (img && img.complete && img.naturalWidth > 0) {
-      const pat = ctx.createPattern(img, "repeat");
+      const pat = getCellPattern(img, texUrl);
       if (pat) {
         ctx.globalAlpha = isClouded ? 0.10 : 1.0;
         ctx.fillStyle = pat;
@@ -3178,6 +3228,7 @@ function redrawAllBottles() {
 }
 
 function requestRedraw() {
+  _canvasSizeEpoch++; // invalidate cached canvas dimensions — sizes may have changed
   if (rafResize) cancelAnimationFrame(rafResize);
   rafResize = requestAnimationFrame(() => {
     rafResize = 0;
