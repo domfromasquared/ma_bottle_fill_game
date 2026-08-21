@@ -3412,7 +3412,7 @@ function showChapterBeat(ch) {
     chapterCard.classList.remove("show");
     chapterCard.setAttribute("aria-hidden", "true");
     setTimeout(openMonologue, reduced ? 160 : 520);
-  }, reduced ? 1100 : 2600);
+  }, reduced ? 2200 : 5200);
 }
 
 function applyPourState(from, to) {
