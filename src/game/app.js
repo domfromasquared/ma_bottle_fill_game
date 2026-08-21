@@ -3164,20 +3164,25 @@ function drawBottleLiquid(i) {
   const menPx = MENISCUS_PX * dpr;
   const phase = wavePhase + i * 0.7;
 
-  const drawCell = (s, idx, isTopMost, frac) => {
+  // Draw a vertical RUN of liquid (heightCells tall, in cell units, starting at
+  // stack index startS) as ONE fill. Coalescing same-colour cells into a single
+  // run removes the antialiased seam that abutting per-cell fillRects leave, so
+  // matching segments that touch read as one continuous body. Geometry is
+  // unchanged — the run covers exactly the same pixels as its cells did.
+  const drawRun = (startS, heightCells, idx, isTopMost) => {
     if (idx === null || idx === undefined) return;
-    const isClouded = isSU && s < hiddenBelow;
+    const isClouded = isSU && startS < hiddenBelow;
     let fill = colorForIdx(idx);
     if (isClouded) fill = "rgba(120,130,150,.55)";
     const texUrl = getRoleTextureUrl(ELEMENTS?.[currentElements[idx]]?.role || "");
     const img = getPatternImage(texUrl);
 
-    const thisH = cellH * (frac ?? 1);
-    const cellBottom = innerY + (innerH - s * cellH);
-    const yTop = cellBottom - thisH;
+    const runH = cellH * heightCells;
+    const cellBottom = innerY + (innerH - startS * cellH);
+    const yTop = cellBottom - runH;
 
-    // The topmost surface gets a meniscus curve + sine slosh; clip so the fill and
-    // texture never bleed above the (moving) liquid line.
+    // Topmost run gets the meniscus curve + slosh; clip so fill/texture never
+    // bleed above the (moving) liquid line.
     const wavy = isTopMost && !isClouded;
     const lift = wavy ? surfAmp + menPx + 2 : 0;
 
@@ -3187,12 +3192,12 @@ function drawBottleLiquid(i) {
       ctx.clip();
     }
     ctx.fillStyle = fill;
-    ctx.fillRect(innerX, yTop - lift, innerW, thisH + lift);
+    ctx.fillRect(innerX, yTop - lift, innerW, runH + lift);
 
     if (isClouded) {
       ctx.globalAlpha = 0.35;
       ctx.fillStyle = "rgba(10,14,22,.65)";
-      ctx.fillRect(innerX, yTop, innerW, thisH);
+      ctx.fillRect(innerX, yTop, innerW, runH);
       ctx.globalAlpha = 1;
     }
     if (img && img.complete && img.naturalWidth > 0) {
@@ -3200,7 +3205,7 @@ function drawBottleLiquid(i) {
       if (pat) {
         ctx.globalAlpha = isClouded ? 0.10 : 1.0;
         ctx.fillStyle = pat;
-        ctx.fillRect(innerX, yTop - lift, innerW, thisH + lift);
+        ctx.fillRect(innerX, yTop - lift, innerW, runH + lift);
         ctx.globalAlpha = 1;
       }
     }
@@ -3208,11 +3213,35 @@ function drawBottleLiquid(i) {
   };
 
   const nCells = cells.length;
-  for (let s = 0; s < nCells; s++) {
-    const isTop = partialFrac <= 0 && s === nCells - 1;
-    drawCell(s, cells[s], isTop, 1);
+  if (isSU) {
+    // Sealed-unknown: clouding is decided per cell, so keep per-cell drawing.
+    for (let s = 0; s < nCells; s++) {
+      drawRun(s, 1, cells[s], partialFrac <= 0 && s === nCells - 1);
+    }
+    if (partialFrac > 0) drawRun(nCells, partialFrac, partialColor, true);
+  } else {
+    // Merge consecutive same-colour cells into one seamless run.
+    let s = 0;
+    while (s < nCells) {
+      const runIdx = cells[s];
+      let run = 1;
+      while (s + run < nCells && cells[s + run] === runIdx) run++;
+      const reachesTop = s + run === nCells;
+      let heightCells = run;
+      let isTopMost = reachesTop && partialFrac <= 0;
+      // A rising fractional top of the same colour folds into this run seamlessly.
+      if (reachesTop && partialFrac > 0 && partialColor === runIdx) {
+        heightCells += partialFrac;
+        isTopMost = true;
+      }
+      drawRun(s, heightCells, runIdx, isTopMost);
+      s += run;
+    }
+    // Fractional top of a DIFFERENT colour than the cell below → its own run.
+    if (partialFrac > 0 && (nCells === 0 || partialColor !== cells[nCells - 1])) {
+      drawRun(nCells, partialFrac, partialColor, true);
+    }
   }
-  if (partialFrac > 0) drawCell(nCells, partialColor, true, partialFrac);
 
   ctx.save();
   ctx.globalAlpha = 0.22;
