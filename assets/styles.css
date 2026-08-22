@@ -1237,3 +1237,20 @@ body.dmOpen{
 @media (prefers-reduced-motion: reduce){
   .chapterCard, .chapterCardInner{ transition: opacity 120ms linear; }
 }
+
+/* ===== MA mood cue on the BANK rail =====
+   Between his appearances the Guide's current temper (earned from how you've
+   been playing) tints the rail's edge — a quiet "he's watching" signal that
+   costs no screen space and never interrupts a solve. */
+/* Drive the tint through a custom property so the base rule's `border` and
+   `box-shadow` shorthands can't clobber it, and so one declaration covers both. */
+/* The tint colours themselves are applied inline by setBankRail() (see
+   DM_MOOD_TINT in app.js) — the base .bankRail shorthands outrank a stylesheet
+   rule here. This just makes the change ease in rather than snap. */
+.bankRail{
+  transition: box-shadow var(--dur-base) var(--ease-out-quart),
+              border-color var(--dur-base) var(--ease-out-quart);
+}
+@media (prefers-reduced-motion: reduce){
+  .bankRail{ transition: none; }
+}

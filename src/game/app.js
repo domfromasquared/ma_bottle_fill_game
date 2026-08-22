@@ -32,6 +32,7 @@ import {
   chapterForLevel,
 } from "./progression.js";
 import { localQuestNode, localChapterMonologue } from "./narrative.js";
+import { preloadMood, DM_FRAME_COUNT } from "./dmAssets.js";
 
 /* ---------------- Constants ---------------- */
 const FORESHADOW_START_LEVEL = 10;
@@ -616,6 +617,71 @@ function setDMAvatar({ mood, frame, seedKey }) {
   img.src = `assets/dm/${m}/MA_${pad3(f)}.png`;
 }
 
+/* ---------------- Earned mood (background reaction to results) ----------------
+   MA reacts to HOW you played, not just that you failed. After each level we
+   compute the mood he's "wearing" and preload that exact portrait, so his next
+   appearance is instant instead of fetching ~1.9MB at slide-in time.
+   NOTE: preloading hides the latency; it doesn't shrink it. The asset pass
+   (resize/WebP) is what actually reduces the bytes.                          */
+
+// Decide the mood a level result earns. Positive range (proud/impressed/
+// satisfied) was previously unreachable offline — proud was never selected at all.
+function moodForResult(ctx) {
+  const { result } = ctx;
+  const moves = ctx.sig?.moves || 0;
+  const invalid = ctx.sig?.invalid || 0;
+  const undos = ctx.sig?.undos || 0;
+  const resets = ctx.sig?.resets || 0;
+  const invalidRate = moves ? invalid / moves : 0;
+
+  if (result !== "win") {
+    // Losses stay in the existing punishing range.
+    if (result === "collapse") return "furious";
+    if (resets >= 2 || invalidRate > 0.25) return "disappointed";
+    return "annoyed";
+  }
+
+  // Wins: quality of the solve picks the reward face.
+  const flawless = invalid === 0 && undos === 0 && resets === 0;
+  if (flawless) return "proud";
+  if (invalidRate <= 0.08 && undos <= 2 && resets === 0) return "impressed";
+  if (invalidRate <= 0.2) return "satisfied";
+  return "amused"; // scraped through — he's entertained, not impressed
+}
+
+// Update the persisted mood + frame and warm that one portrait.
+function updateEarnedMood(ctx) {
+  const mood = normMood(moodForResult(ctx));
+  const r = makeRng(hashSeed(runSeed, level, questId, 4242));
+  const frame = r.int(0, DM_FRAME_COUNT - 1);
+
+  const save = getSave();
+  const changed = save.dm?.mood !== mood || save.dm?.frame !== frame;
+  patchSave((s) => { s.dm.mood = mood; s.dm.frame = frame; });
+
+  // Warm the exact file setDMAvatar will request next time he appears.
+  if (changed) preloadMood(mood, frame);
+  return { mood, frame };
+}
+
+function getEarnedMood() {
+  const dm = getSave().dm || {};
+  return { mood: normMood(dm.mood), frame: Number.isInteger(dm.frame) ? dm.frame : 0 };
+}
+
+// Rail glow colour per mood (applied inline by setBankRail).
+const DM_MOOD_TINT = {
+  proud:        "rgba(255,210,74,.60)",
+  impressed:    "rgba(255,210,74,.50)",
+  satisfied:    "rgba(63,226,122,.50)",
+  encouraging:  "rgba(63,226,122,.42)",
+  amused:       "rgba(130,200,255,.50)",
+  annoyed:      "rgba(255,150,90,.50)",
+  disappointed: "rgba(255,150,90,.55)",
+  frustrated:   "rgba(255,77,77,.55)",
+  furious:      "rgba(255,77,77,.65)",
+};
+
 /* ---------------- BANK inference ---------------- */
 const sig = { moves: 0, invalid: 0, undos: 0, resets: 0, moveTimes: [], lastMoveAt: 0 };
 const avg = (arr) =>
@@ -681,6 +747,18 @@ function setBankRail(bankPrimary) {
     playSFX(SFX.bankChange);
     lastBankPrimary = bankPrimary;
   }
+
+  // Lightweight mood cue between appearances: the rail glows in MA's current
+  // temper so he's "reacting" continuously without an overlay. Set inline rather
+  // than via a stylesheet rule — the base .bankRail `border`/`box-shadow`
+  // shorthands otherwise win the cascade and flatten the tint.
+  try {
+    const tint = DM_MOOD_TINT[getEarnedMood().mood] || DM_MOOD_TINT.encouraging;
+    bankRail.dataset.dmMood = getEarnedMood().mood;
+    bankRail.style.borderColor = tint;
+    bankRail.style.boxShadow =
+      `inset 0 0 0 1px rgba(255,255,255,.03), 0 10px 24px rgba(0,0,0,.18), 0 0 16px ${tint}`;
+  } catch {}
 
   const spans = bankRail.querySelectorAll(".bankLetters span");
   spans.forEach((s) => s.classList.remove("on"));
@@ -2285,6 +2363,12 @@ async function runDMIfAvailable() {
   showDMOverlay();
   setSpeechTheme("dark");
 
+  // Best-guess warm: the LLM's dm_mood isn't known until it answers, but it
+  // usually tracks recent play — so the earned portrait covers the common case.
+  // A surprising mood just falls back to a normal (cold) fetch.
+  const guess = getEarnedMood();
+  preloadMood(guess.mood, guess.frame);
+
   const sinTags = inferSinTags();
   const act = actForLevel(level);
   const wantModifier = true;
@@ -3311,7 +3395,10 @@ function levelEndContext(result) {
 // Records the level into the save; queues an archetype reveal only on a clean win.
 // Returns the non-archetype unlocks (mastery / trial) for headline/toast.
 function handleLevelEnd(result) {
-  const res = recordLevelEnd(levelEndContext(result));
+  const ctx = levelEndContext(result);
+  // Background: react to this result and warm the portrait he'll wear next.
+  updateEarnedMood(ctx);
+  const res = recordLevelEnd(ctx);
   const unlocks = res.unlocks || [];
   const arche = unlocks.find((u) => String(u.type).startsWith("archetype_"));
   if (arche && result === "win") pendingArchetypeReveal = arche;
@@ -3365,6 +3452,39 @@ function flushPendingArchetypeReveal() {
   const reveal = pendingArchetypeReveal;
   pendingArchetypeReveal = null;
   setTimeout(() => showArchetypeReveal(reveal), 450);
+  return true;
+}
+
+/* ---------------- Milestone win reaction ----------------
+   Option (a): MA appears in person only on milestone wins, wearing the mood he
+   earned from how you played. Between milestones his mood still updates in the
+   background (see updateEarnedMood) and shows on the rail — so he's reacting
+   continuously without interrupting every solve. */
+
+const MILESTONE_WIN_EVERY = 5; // levels 5, 10, 15, … (chapter ends handle their own beat)
+
+function isMilestoneWin(lvl) {
+  return lvl > 0 && lvl % MILESTONE_WIN_EVERY === 0;
+}
+
+const MILESTONE_LINES = {
+  proud:      { title: "Flawless.", body: "Not one wasted pour.\n\nI've watched a hundred hands shake at that vessel. Yours didn't.", small: "The Guide is proud." },
+  impressed:  { title: "Clean work.", body: "You saw the shape of it before you touched it.\n\nThat's the difference between stirring and knowing.", small: "The Guide is impressed." },
+  satisfied:  { title: "Adequate.", body: "The vessels are balanced. The method was… let us call it improvised.\n\nBut balance is balance.", small: "The Guide is satisfied." },
+  amused:     { title: "You survived it.", body: "That was less a ritual than a brawl.\n\nAnd yet — the glass holds. Somehow.", small: "The Guide is amused." },
+};
+
+// Show MA reacting to a milestone win. Returns true if a beat was shown.
+function showMilestoneWinBeat() {
+  const { mood, frame } = getEarnedMood();
+  const line = MILESTONE_LINES[mood] || MILESTONE_LINES.satisfied;
+
+  dmToken++;
+  showDMOverlay();
+  setSpeechTheme("dark");
+  // Portrait was preloaded when the mood was earned → instant, no pop-in.
+  setDMAvatar({ mood, frame });
+  setDMSpeech({ title: line.title, body: line.body, small: line.small });
   return true;
 }
 
@@ -3964,15 +4084,23 @@ function startLevel() {
   syncInfoPanel();
   redrawAllBottles();
 
-  // One beat per level transition, in priority order: Naming Rite → Chapter → DM.
+  // Refresh the rail every level so the BANK letter and MA's mood cue stay
+  // current between his appearances (previously only updated on DM/fail events).
+  setBankRail(inferBANK().bankPrimary);
+
+  // One beat per level transition, in priority order:
+  // Naming Rite → Chapter → scheduled DM → milestone win reaction.
   // enteringNewChapter() updates the save even when its card is preempted.
   const newChapter = enteringNewChapter();
+  const milestone = isMilestoneWin(level - 1); // the level we just cleared
   if (flushPendingArchetypeReveal()) {
     // Naming Rite is showing this level.
   } else if (newChapter) {
     showChapterBeat(newChapter);
-  } else {
+  } else if (isDMLevel(level)) {
     runDMIfAvailable();
+  } else if (milestone) {
+    showMilestoneWinBeat();
   }
 }
 

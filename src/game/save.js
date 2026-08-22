@@ -26,6 +26,10 @@ export function defaultSave() {
     chronicle: [],        // capped ring of deeds, newest last
     codex: { elements: {}, theses: {}, lessons: {} },
     chapters: { currentId: "I", reached: ["I"] },
+    // The mood MA is *currently wearing*, earned from how you played. Updated in
+    // the background after every level so his next appearance already reflects
+    // your recent form (and so we can preload that exact portrait ahead of time).
+    dm: { mood: "encouraging", frame: 0 },
   };
 }
 
@@ -59,6 +63,7 @@ function migrate(s) {
       ...(s.chapters || {}),
       reached: Array.isArray(s.chapters?.reached) ? s.chapters.reached : ["I"],
     },
+    dm: { ...base.dm, ...(s.dm || {}) },
   };
 }
 

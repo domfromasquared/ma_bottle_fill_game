@@ -42,7 +42,10 @@ export function preloadImage(url) {
   _cache.set(url, img);
 }
 
-export function preloadMood(mood) {
-  // preload only MA_000 for that mood (keep mobile memory sane)
-  preloadImage(dmImagePath(mood, 0));
+// Warm ONE exact portrait (mood + frame). setDMAvatar picks a specific frame, so
+// preloading only MA_000 usually warmed the wrong file — pass the real frame to
+// make the next DM entrance instant. Keep this to a single file: warming all nine
+// moods would pull ~17MB of portraits the player may never see.
+export function preloadMood(mood, frameIndex = 0) {
+  preloadImage(dmImagePath(mood, frameIndex));
 }
