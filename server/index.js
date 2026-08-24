@@ -125,7 +125,8 @@ function getOutputText(resp) {
 
 function safeJsonParse(s, label="json") {
   try { return { ok:true, value: JSON.parse(s) }; }
-  catch (e) { return { ok:false, error:`Invalid JSON from ${label}`, details:{ message: e?.message || String(e), raw: s?.slice(0, 1200) } }; }
+  // Keep the raw output for SERVER logs only — never send it to the client.
+  catch (e) { return { ok:false, label, parseMessage: e?.message || String(e), raw: s }; }
 }
 
 function violatesVoice(text) {
@@ -348,7 +349,10 @@ wantModifier = ${wantModifier}
     if (!raw) return fail(res, 502, "LLM returned empty output", {});
 
     const parsed = safeJsonParse(raw, "quest-node");
-    if (!parsed.ok) return fail(res, 502, parsed.error, parsed.details);
+    if (!parsed.ok) {
+      console.error("❌ quest-node JSON parse failed:", parsed.parseMessage, "| raw:", parsed.raw?.slice(0, 800));
+      return fail(res, 502, "The lab returned an unreadable response.", null);
+    }
 
     const payload = parsed.value;
 
@@ -386,9 +390,10 @@ else payload.modifier = normalizeModifier(payload.modifier);
 
     return ok(res, { payload });
   } catch (err) {
-    console.error("❌ /api/quest-node error:", err);
+    console.error("❌ /api/quest-node error:", err); // full detail stays in server logs
     if (err?.status === 429) res.set("Retry-After", "20");
-    return fail(res, Number(err?.status) || 500, err?.message || String(err), { status: err?.status || null });
+    const status = Number(err?.status) || 500;
+    return fail(res, status, status === 429 ? "Rate limited. Try again shortly." : "The lab could not complete that request.", null);
   }
 });
 
@@ -453,7 +458,10 @@ Return appliedModifier equal to these deltas (same object).
     if (!raw) return fail(res, 502, "LLM returned empty output", {});
 
     const parsed = safeJsonParse(raw, "level-recipe");
-    if (!parsed.ok) return fail(res, 502, parsed.error, parsed.details);
+    if (!parsed.ok) {
+      console.error("❌ level-recipe JSON parse failed:", parsed.parseMessage, "| raw:", parsed.raw?.slice(0, 800));
+      return fail(res, 502, "The lab returned an unreadable response.", null);
+    }
 
     const recipe = parsed.value;
     const checkText = [recipe.title, recipe.lore, ...(recipe.bonuses||[]), ...(recipe.constraints||[])].join(" ");
@@ -463,9 +471,10 @@ Return appliedModifier equal to these deltas (same object).
 
     return ok(res, { payload: recipe });
   } catch (err) {
-    console.error("❌ /api/level-recipe error:", err);
+    console.error("❌ /api/level-recipe error:", err); // full detail stays in server logs
     if (err?.status === 429) res.set("Retry-After", "20");
-    return fail(res, Number(err?.status) || 500, err?.message || String(err), { status: err?.status || null });
+    const status = Number(err?.status) || 500;
+    return fail(res, status, status === 429 ? "Rate limited. Try again shortly." : "The lab could not complete that request.", null);
   }
 });
 

@@ -1677,6 +1677,9 @@ function tickInstabilityAfterValidMove() {
   if (collapseNow) {
     levelCollapsed = true;
     logCollapse({ level, bankVote: inferBANK().bankPrimary });
+    // A collapse is a result too — update MA's earned mood (→ furious) and warm
+    // that portrait, so the rail cue and his next appearance reflect it.
+    updateEarnedMood({ result: "collapse", sig });
     showInstabilityFailDM();
   }
 }
