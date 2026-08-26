@@ -558,13 +558,15 @@ function ensureDMImg() {
     img.loading = "eager";
     img.draggable = false;
 
+    // Fill the stage and CONTAIN the whole square portrait so the head is never
+    // clipped, grounded to the bottom so the character "stands" in the card.
+    // (Was width:120% bottom-aligned, which showed only the lower torso.)
     img.style.position = "absolute";
-    img.style.left = "50%";
-    img.style.bottom = "0";
-    img.style.transform = "translateX(-50%)";
-    img.style.width = "120%";
-    img.style.height = "auto";
+    img.style.inset = "0";
+    img.style.width = "100%";
+    img.style.height = "100%";
     img.style.objectFit = "contain";
+    img.style.objectPosition = "center bottom";
     img.style.pointerEvents = "none";
 
     host.appendChild(img);

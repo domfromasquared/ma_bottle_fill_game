@@ -59,13 +59,17 @@
   --ch-bottom: 0px;
   --ch-radius: 0px;
 
-/* DM sizing (so speech can track it) */
---dmScale: 2;
---dmW: calc(clamp(160px, 44vw, 440px) * var(--dmScale));
---dmH: calc(clamp(220px, 34vh, 680px) * var(--dmScale));
+/* DM sizing — the character "stage" must FIT inside the .dmWrap card (≤560px)
+   and sit in the upper area above the speech bubble. A near-square, portrait-
+   friendly box so the whole character reads (see #dmAvatar img: object-fit
+   contain). The old `* 2` scale blew this up to 880×490 — wider than its own
+   card — and the bottom-aligned image clipped the head. */
+--dmScale: 1;
+--dmW: clamp(220px, 42vw, 380px);
+--dmH: clamp(240px, 40vh, 380px);
 
-/* Speech sizing */
---speechW: calc(clamp(320px, 72vw, 780px) * var(--dmScale));
+/* Speech sizing (clamped to the card width at render time anyway) */
+--speechW: clamp(300px, 86vw, 520px);
 
 /* Slide timing */
 --dm-slide-ms: 460ms;
@@ -110,7 +114,11 @@ body{
   position: fixed;
   top: calc(env(safe-area-inset-top, 0px) + 0px);
   left: calc(env(safe-area-inset-left, 0px) + 0px);
-  z-index: 200000;
+  /* Above gameplay UI (bottles/rail/mod bar ≤ z7) but BELOW narrative overlays
+     (chapter card z60) and modal dialogs (browser top layer). Was 200000, which
+     floated the gear over the chapter title cards. Pour/celebration FX canvas
+     sits above it but is pointer-events:none, so the gear stays tappable. */
+  z-index: 12;
   border: 0px solid var(--line);
   background: rgba(17,26,39,.7);
   color: var(--text);
@@ -306,13 +314,17 @@ body{
 .grid{
   width: min(100%, var(--maxW));
   margin: 0 auto;
+  height: 100%;                 /* fill the play area so the rows can center */
 
   display:grid;
-  grid-template-columns: repeat(5, minmax(56px, 1fr));
-  gap: 10px;
+  /* Cap column width so bottles cluster on tablet/desktop instead of spreading
+     edge-to-edge; on phones the min keeps 5 columns fitting. */
+  grid-template-columns: repeat(5, minmax(44px, 118px));
+  gap: clamp(10px, 2.4vw, 20px);
+  justify-content: center;      /* cluster columns horizontally */
+  align-content: safe center;   /* centre rows vertically; top-align only if they'd overflow */
 
-  padding: calc(58px + var(--thesis-gap-below)) 4px 0 4px;
-  align-content:start;
+  padding: calc(58px + var(--thesis-gap-below)) 4px calc(var(--pad) + 4px) 4px;
 }
 
 /* ---------- BOTTLES ---------- */
@@ -623,6 +635,7 @@ body{
 
   width: min(92vw, 560px);
   height: min(86vh, 640px);
+  height: min(86dvh, 640px);   /* dvh: excludes the iOS address bar so the card fits */
   padding: 0;
 
   overscroll-behavior: none;
@@ -858,7 +871,9 @@ body.dmOpen{
   width: 100vw;
   max-width: 100vw;
   height: 100vh;
+  height: 100dvh;
   max-height: 100vh;
+  max-height: 100dvh;
 }
 .modOverlay::backdrop{
   background: rgba(0,0,0,.72);
@@ -868,6 +883,7 @@ body.dmOpen{
 .modCard{
   width: min(92vw, 520px);
   margin: 14vh auto 0 auto;
+  margin: min(14dvh, 120px) auto 0 auto;  /* dvh + cap so the card doesn't drop too low */
   border: 1px solid rgba(220,232,255,.14);
   border-radius: 22px;
   background: rgba(11,18,28,.96);
@@ -953,6 +969,11 @@ body.dmOpen{
   background: rgba(11,18,28,.96);
   color: var(--text);
   width: min(92vw, 560px);
+  /* Never taller than the *visible* viewport (dvh handles the iOS address bar);
+     the inner body scrolls. */
+  max-height: min(90vh, 760px);
+  max-height: min(90dvh, 760px);
+  overflow: hidden;
 }
 .settings header, .glossary header{
   display:flex;
@@ -1017,9 +1038,12 @@ body.dmOpen{
 .infoRow b{ color: var(--text); }
 
 .glossaryBody{
-  padding: 12px 14px;
+  /* extra bottom padding clears the iOS home indicator when scrolled to the end */
+  padding: 12px 14px max(14px, env(safe-area-inset-bottom)) 14px;
   max-height: 70vh;
+  max-height: min(70dvh, 620px);
   overflow:auto;
+  overscroll-behavior: contain;
 }
 .glossaryNote{
   color: var(--muted);
