@@ -2892,6 +2892,139 @@ function getCellPattern(img, url) {
   return pat;
 }
 
+/* ---------- Per-element material patterns (see the palette-legibility work) ----
+   Each element gets a distinct surface "material" so two near-identical colours
+   (e.g. Timing vs Virality orange, Hype vs Virality) are told apart by PATTERN,
+   not by reading a label. Encoded as a hierarchy:
+     • role  -> the base motif FAMILY (structural=hatch, volatile=rings, …)
+     • element's index within its role -> a distinct VARIATION (angle/density/accent)
+   So same-role elements share a family but differ; different-role elements differ
+   outright. Generated procedurally (no art assets), deterministic, cached by symbol.
+   Colours and textures-as-identity are unchanged — this only makes them legible. */
+const _elemPatternCache = new Map();  // symbol -> CanvasPattern
+let _elemVariantBySym = null;         // symbol -> index within its role
+
+function _elemVariant(sym) {
+  if (!_elemVariantBySym) {
+    _elemVariantBySym = {};
+    const roleSeen = {};
+    for (const s of Object.keys(ELEMENTS || {})) {
+      const r = String(ELEMENTS[s]?.role || "").toLowerCase();
+      roleSeen[r] = roleSeen[r] || 0;
+      _elemVariantBySym[s] = roleSeen[r]++;
+    }
+  }
+  return _elemVariantBySym[sym] || 0;
+}
+
+function _lumOf(hex) {
+  const h = String(hex || "#888").replace("#", "");
+  const r = parseInt(h.substr(0, 2), 16) || 0,
+        g = parseInt(h.substr(2, 2), 16) || 0,
+        b = parseInt(h.substr(4, 2), 16) || 0;
+  return 0.299 * r + 0.587 * g + 0.114 * b; // 0..255
+}
+
+// Draw the role's motif family (with element variation) onto a small tile.
+function _drawMaterialFamily(t, S, role, v, ink, hi) {
+  t.lineCap = "round"; t.lineJoin = "round";
+  const A = 0.32, EA = 0.13, EO = 0.8;   // primary alpha, emboss alpha, emboss offset
+  const strokeE = (build, lw) => {
+    t.lineWidth = lw;
+    t.save(); t.translate(EO, EO); t.strokeStyle = hi(EA); t.beginPath(); build(t); t.stroke(); t.restore();
+    t.strokeStyle = ink(A); t.beginPath(); build(t); t.stroke();
+  };
+  const fillE = (build) => {
+    t.save(); t.translate(EO, EO); t.fillStyle = hi(EA); t.beginPath(); build(t); t.fill(); t.restore();
+    t.fillStyle = ink(A); t.beginPath(); build(t); t.fill();
+  };
+  const grid = (n, fn) => { const d = S / n; for (let iy = 0; iy < n; iy++) for (let ix = 0; ix < n; ix++) fn((ix + 0.5) * d, (iy + 0.5) * d, d); };
+  const LW = Math.max(1.4, S * 0.045);
+  const line = (x1, y1, x2, y2) => strokeE(c => { c.moveTo(x1, y1); c.lineTo(x2, y2); }, LW);
+  const ring = (x, y, r) => strokeE(c => c.arc(x, y, r, 0, 7), Math.max(1.3, r * 0.42));
+  const dot  = (x, y, r) => fillE(c => c.arc(x, y, r, 0, 7));
+  const chev = (x, y, s, dir) => strokeE(c => {
+    if (dir === "u") { c.moveTo(x - s, y + s * 0.5); c.lineTo(x, y - s * 0.5); c.lineTo(x + s, y + s * 0.5); }
+    else if (dir === "d") { c.moveTo(x - s, y - s * 0.5); c.lineTo(x, y + s * 0.5); c.lineTo(x + s, y - s * 0.5); }
+    else if (dir === "r") { c.moveTo(x - s * 0.5, y - s); c.lineTo(x + s * 0.5, y); c.lineTo(x - s * 0.5, y + s); }
+    else { c.moveTo(x + s * 0.5, y - s); c.lineTo(x - s * 0.5, y); c.lineTo(x + s * 0.5, y + s); }
+  }, Math.max(1.5, s * 0.34));
+
+  switch (role) {
+    case "structural": {                     // continuous hatch, corner-to-corner tiles seamlessly
+      const opt = [["\\", 3], ["/", 3], ["|", 4], ["-", 3], ["\\", 5]][v % 5];
+      const kind = opt[0], n = opt[1];
+      grid(n, (x, y, d) => { const h = d / 2;
+        if (kind === "\\") line(x - h, y - h, x + h, y + h);
+        else if (kind === "/") line(x - h, y + h, x + h, y - h);
+        else if (kind === "|") line(x, y - h, x, y + h);
+        else line(x - h, y, x + h, y); });
+      break; }
+    case "stabilizer": {                      // weave / crosshatch
+      const opt = [["x", 3], ["+", 3], ["x", 4]][v % 3];
+      const kind = opt[0], n = opt[1];
+      grid(n, (x, y, d) => { const h = d / 2;
+        if (kind === "x") { line(x - h, y - h, x + h, y + h); line(x - h, y + h, x + h, y - h); }
+        else { line(x, y - h, x, y + h); line(x - h, y, x + h, y); } });
+      break; }
+    case "catalyst": {                        // energetic short streaks / sparks
+      const kind = ["/", "\\", "+"][v % 3], n = 3;
+      grid(n, (x, y, d) => { const s = d * 0.30;
+        if (kind === "/") line(x - s, y + s, x + s, y - s);
+        else if (kind === "\\") line(x - s, y - s, x + s, y + s);
+        else { line(x - s, y, x + s, y); line(x, y - s, x, y + s); } });
+      break; }
+    case "transmission": {                    // directional chevrons
+      const dir = ["u", "r", "d", "l", "u"][v % 5], n = 3;
+      grid(n, (x, y, d) => chev(x, y, d * 0.30, dir));
+      break; }
+    case "conversion": {                      // bubbles / circles
+      const k = v % 3;
+      if (k === 0) grid(3, (x, y, d) => ring(x, y, d * 0.28));
+      else if (k === 1) grid(3, (x, y, d) => { ring(x, y, d * 0.30); dot(x, y, d * 0.10); });
+      else grid(2, (x, y, d) => ring(x, y, d * 0.34));
+      break; }
+    case "volatile": {                        // concentric ripples (unstable energy)
+      const k = v % 3;
+      if (k === 0) grid(3, (x, y, d) => { ring(x, y, d * 0.30); ring(x, y, d * 0.16); });
+      else if (k === 1) grid(2, (x, y, d) => { ring(x, y, d * 0.36); ring(x, y, d * 0.24); ring(x, y, d * 0.12); });
+      else grid(3, (x, y, d) => { ring(x, y, d * 0.30); dot(x, y, d * 0.09); });
+      break; }
+    case "foundational":
+    default: {                                // dots (the base substances)
+      const k = v % 5;
+      if (k === 0) grid(3, (x, y, d) => dot(x, y, d * 0.15));
+      else if (k === 1) grid(3, (x, y, d) => { dot(x, y, d * 0.10); ring(x, y, d * 0.26); });
+      else if (k === 2) grid(3, (x, y, d) => ring(x, y, d * 0.24));
+      else if (k === 3) grid(4, (x, y, d) => dot(x, y, d * 0.16));
+      else grid(3, (x, y, d) => { const o = d * 0.16, rr = d * 0.08; dot(x - o, y - o, rr); dot(x + o, y - o, rr); dot(x - o, y + o, rr); dot(x + o, y + o, rr); });
+      break; }
+  }
+}
+
+// Build (and cache) the CanvasPattern for the element at palette index `colorIdx`.
+function getElementPattern(colorIdx) {
+  const sym = currentElements[colorIdx];
+  if (!sym) return null;
+  if (_elemPatternCache.has(sym)) return _elemPatternCache.get(sym);
+  const el = ELEMENTS?.[sym];
+  const role = String(el?.role || "").toLowerCase();
+  const colorHex = el?.color || currentPalette[colorIdx] || "#888";
+  const dark = _lumOf(colorHex) > 150;      // contrasting ink so it reads on any liquid
+  const ink = (a) => (dark ? `rgba(10,14,22,${a})` : `rgba(255,255,255,${a})`);
+  const hi  = (a) => (dark ? `rgba(255,255,255,${a})` : `rgba(10,14,22,${a})`); // emboss
+
+  const S = 48;
+  const tile = document.createElement("canvas");
+  tile.width = S; tile.height = S;
+  _drawMaterialFamily(tile.getContext("2d"), S, role, _elemVariant(sym), ink, hi);
+
+  if (!_patternCtx) _patternCtx = document.createElement("canvas").getContext("2d");
+  const pat = _patternCtx.createPattern(tile, "repeat");
+  if (pat) _elemPatternCache.set(sym, pat);
+  return pat;
+}
+
 // Bumped on any resize/orientation change to invalidate cached canvas dimensions.
 let _canvasSizeEpoch = 0;
 
@@ -3263,8 +3396,6 @@ function drawBottleLiquid(i) {
     const isClouded = isSU && startS < hiddenBelow;
     let fill = colorForIdx(idx);
     if (isClouded) fill = "rgba(120,130,150,.55)";
-    const texUrl = getRoleTextureUrl(ELEMENTS?.[currentElements[idx]]?.role || "");
-    const img = getPatternImage(texUrl);
 
     const runH = cellH * heightCells;
     const cellBottom = innerY + (innerH - startS * cellH);
@@ -3289,14 +3420,14 @@ function drawBottleLiquid(i) {
       ctx.fillRect(innerX, yTop, innerW, runH);
       ctx.globalAlpha = 1;
     }
-    if (img && img.complete && img.naturalWidth > 0) {
-      const pat = getCellPattern(img, texUrl);
-      if (pat) {
-        ctx.globalAlpha = isClouded ? 0.10 : 1.0;
-        ctx.fillStyle = pat;
-        ctx.fillRect(innerX, yTop - lift, innerW, runH + lift);
-        ctx.globalAlpha = 1;
-      }
+    // Per-element material pattern (the disambiguator). Alpha is baked into the
+    // tile, so draw at full alpha (fainter when clouded/sealed-unknown).
+    const pat = getElementPattern(idx);
+    if (pat) {
+      ctx.globalAlpha = isClouded ? 0.12 : 1;
+      ctx.fillStyle = pat;
+      ctx.fillRect(innerX, yTop - lift, innerW, runH + lift);
+      ctx.globalAlpha = 1;
     }
     ctx.restore();
   };
