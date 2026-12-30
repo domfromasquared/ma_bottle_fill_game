@@ -257,9 +257,9 @@ export const MA_FS = `#version 300 es
 precision highp float; in vec2 q; out vec4 o; uniform sampler2D uTex,uPrev; uniform float uMix,uT,uTalk,uAlpha,uTemper; uniform vec3 uRim;
 // A drawing, breathing: chest swell, drifting hair, a nod when he speaks.
 vec2 live(vec2 p){ float br=sin(uT*1.55); vec2 m=p;
-  float chest=exp(-pow((p.y-.52)*4.2,2.)); m.x+=(p.x-.5)*-.012*br*chest; m.y+=.0045*br*smoothstep(1.,.25,p.y);
-  float head=smoothstep(.36,.20,p.y); float nod=uTalk*(sin(uT*9.)*.0032+sin(uT*5.3)*.0024); m.y+=nod*head; m.x+=sin(uT*.8)*.0035*head;
-  float hair=smoothstep(.17,.01,p.y)+smoothstep(.13,.24,abs(p.x-.52))*smoothstep(.30,.16,p.y)*.6; m.x+=(sin(uT*1.9+p.x*17.+p.y*9.)*.0040+sin(uT*3.1+p.y*31.)*.0018)*hair*(1.+uTemper*2.); m.y+=sin(uT*2.3+p.x*23.)*.0022*hair;
+  float chest=exp(-pow((p.y-.56)*4.2,2.)); m.x+=(p.x-.5)*-.012*br*chest; m.y+=.0045*br*smoothstep(1.,.25,p.y);
+  float head=smoothstep(.47,.34,p.y); float nod=uTalk*(sin(uT*9.)*.0032+sin(uT*5.3)*.0024); m.y+=nod*head; m.x+=sin(uT*.8)*.0035*head;
+  float hair=smoothstep(.17,.01,p.y)+smoothstep(.13,.24,abs(p.x-.52))*smoothstep(.36,.22,p.y)*.6; m.x+=(sin(uT*1.9+p.x*17.+p.y*9.)*.0040+sin(uT*3.1+p.y*31.)*.0018)*hair*(1.+uTemper*2.); m.y+=sin(uT*2.3+p.x*23.)*.0022*hair;
   m.x+=(fract(sin(floor(uT*40.)*12.98)*4375.)-.5)*.004*uTemper; return m; }
 void main(){ vec2 p=live(q); vec4 c=mix(texture(uPrev,p),texture(uTex,p),uMix); vec2 e=vec2(.007,.0);
   float a1=mix(texture(uPrev,p-e).a,texture(uTex,p-e).a,uMix),a2=mix(texture(uPrev,p+e).a,texture(uTex,p+e).a,uMix);
