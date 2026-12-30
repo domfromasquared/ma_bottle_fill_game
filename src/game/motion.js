@@ -14,7 +14,11 @@ if (_rm) {
   if (_rm.addEventListener) _rm.addEventListener("change", onChange);
   else if (_rm.addListener) _rm.addListener(onChange); // Safari < 14
 }
-export function prefersReducedMotion() { return REDUCED; }
+// Players can force it either way in Settings; null follows the system.
+let _force = null, _haptics = true;
+export function setReducedMotion(v) { _force = v; }
+export function setHaptics(v) { _haptics = v; }
+export function prefersReducedMotion() { return _force ?? REDUCED; }
 
 /* ---------------- Scalar math ---------------- */
 export const clamp01 = (t) => (t < 0 ? 0 : t > 1 ? 1 : t);
@@ -105,7 +109,7 @@ export function raf2() {
 
 // Guarded haptics — no-op when unsupported or reduced-motion.
 export function vibrate(pattern) {
-  if (REDUCED) return;
+  if (!_haptics || prefersReducedMotion()) return;
   try {
     if (typeof navigator !== "undefined" && navigator.vibrate) navigator.vibrate(pattern);
   } catch {}

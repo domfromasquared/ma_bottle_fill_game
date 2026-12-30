@@ -30,6 +30,11 @@ export function defaultSave() {
     // the background after every level so his next appearance already reflects
     // your recent form (and so we can preload that exact portrait ahead of time).
     dm: { mood: "encouraging", frame: 0 },
+    levels: {},           // level -> { stars, best }
+    settings: { music: 0.6, sfx: 0.9, haptics: true, symbols: true, motion: "auto", quality: "auto" },
+    seen: {},             // lessons and relic cards already shown
+    nextMod: null,        // { level, mod } a quest node's alteration, for that one trial
+    resume: null,         // a trial interrupted by closing the page
   };
 }
 
@@ -64,6 +69,9 @@ function migrate(s) {
       reached: Array.isArray(s.chapters?.reached) ? s.chapters.reached : ["I"],
     },
     dm: { ...base.dm, ...(s.dm || {}) },
+    levels: { ...(s.levels || {}) },
+    settings: { ...base.settings, ...(s.settings || {}) },
+    seen: { ...(s.seen || {}) },
   };
 }
 

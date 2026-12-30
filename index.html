@@ -2,213 +2,70 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport"
-        content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>The Marketing Alchemist: The Balance Protocol</title>
-
-  <!-- DM speech font -->
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=UnifrakturCook:wght@700&display=swap" rel="stylesheet">
-
+  <meta name="description" content="A liquid-sorting puzzle about elements that should never have been mixed." />
+  <meta name="theme-color" content="#07060f" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="icon" href="./favicon.ico" />
+  <link rel="preload" href="./assets/fonts/Deutsch.ttf" as="font" type="font/ttf" crossorigin />
+  <link rel="modulepreload" href="./src/game/app.js" />
   <link rel="stylesheet" href="./assets/styles.css" />
 </head>
+<body data-scene="boot">
+  <canvas id="gl" aria-hidden="true"></canvas>
 
-<body>
-  <main class="screen" id="screen">
-
-    <!-- BANK IDENTIFIER (left rail) -->
-    <button class="bankRail" id="bankRail" aria-label="BANK Identifier">
-      <!-- Collapsed: just letters -->
-      <div class="bankLetters" aria-hidden="false">
-        <span data-bank="B">B</span>
-        <span data-bank="A">A</span>
-        <span data-bank="N">N</span>
-        <span data-bank="K">K</span>
-      </div>
-
-      <!-- Expanded: meanings on LEFT, letters on RIGHT -->
-      <div class="bankExpanded" id="bankExpanded" aria-hidden="true">
-        <div class="bankRow"><span><b>Blueprint</b> (structure, steps)</span></div>
-        <div class="bankRow"><span><b>Action</b> (speed, results)</span></div>
-        <div class="bankRow"><span><b>Nurturing</b> (support, trust)</span></div>
-        <div class="bankRow"><span><b>Knowledge</b> (data, logic)</span></div>
-      </div>
-    </button>
-
-    <!-- floating settings button (top-right) -->
-    <button class="settingsFab" id="devBtn" aria-label="Settings">⚙️</button>
-
-    <!-- BOTTLES GRID -->
-<section class="playfield" aria-label="Bottles Grid">
-  <!-- ✅ NEW: centered frame that caps width on wide devices -->
-  <div class="playfieldFrame">
-
-    <!-- Thesis Bar (top overlay) -->
-    <div class="thesisBar" id="thesisBar">
-      <div class="thesisLeft">
-        <div class="thesisLabel" id="thesisLabel">Thesis: —</div>
-        <div class="thesisSub" id="thesisSub">—</div>
-      </div>
-      <button class="thesisBtn" id="glossaryBtn" aria-label="Open Codex">Codex</button>
+  <!-- Title -->
+  <main id="title" class="scene" aria-label="Title">
+    <div class="mast">
+      <h1><span>The Marketing</span> <span>Alchemist</span></h1>
+      <p class="sub">The Balance Protocol</p>
     </div>
-
-    <div class="grid" id="grid"></div>
-
-  </div>
-</section>
-
-    <!-- MODIFIERS (bottom bar) -->
-    <nav class="modBar" aria-label="Modifiers">
-      <button class="modSlot" id="modSlot1" aria-label="Modifier slot 1"><span>+</span></button>
-      <button class="modSlot" id="modSlot2" aria-label="Modifier slot 2"><span>+</span></button>
-      <button class="modSlot" id="modSlot3" aria-label="Modifier slot 3"><span>+</span></button>
+    <nav class="menu" aria-label="Main menu">
+      <button class="btn primary" id="tPlay">Begin</button>
+      <button class="btn" id="tMap">The Descent</button>
+      <div class="pair"><button class="btn quiet" id="tCodex">Codex</button><button class="btn quiet" id="tSettings">Settings</button></div>
     </nav>
-
-    <!-- DM + SPEECH WRAPPER (moves as one unit) -->
-<dialog class="dmWrap" id="dmWrap" aria-hidden="true">
-  <div class="dmInner">
-
-    <!-- DM card centered -->
-    <aside class="dmCharacter" id="dmCharacter">
-      <button class="dmClose" id="dmClose" aria-label="Close DM">✕</button>
-      <div class="dmAvatar" id="dmAvatar" title="Marketing Alchemist"></div>
-    </aside>
-
-    <!-- Speech bubble bottom-center, layered on top of DM -->
-    <section class="speech" id="speech" aria-hidden="true">
-      <div class="speechInner">
-        <div class="speechTitle" id="questTitle">—</div>
-        <div class="speechText" id="speechText"></div>
-        <div class="speechSmall" id="speechSmall"></div>
-          <button class="speechNext" id="speechNext" type="button" aria-label="Next">▶</button>
-
-      </div>
-    </section>
-
-  </div>
-</dialog>
-
-    <!-- overlays -->
-    <div class="toast" id="toast"></div>
-    <div class="pourFX" id="pourFX"></div>
-
-    <!-- CHAPTER TITLE CARD -->
-    <div class="chapterCard" id="chapterCard" aria-hidden="true">
-      <div class="chapterCardInner">
-        <div class="chapterKicker">Chapter <span id="chapterCardId">—</span></div>
-        <div class="chapterCardTitle" id="chapterCardTitle">—</div>
-        <div class="chapterCardEpigraph" id="chapterCardEpigraph">—</div>
-      </div>
-    </div>
-
-    <!-- GLOSSARY (pauses game) -->
-    <dialog class="glossary" id="glossary">
-      <form method="dialog">
-        <header>
-          <div><b>Codex</b></div>
-          <button class="x" value="cancel" aria-label="Close">✕</button>
-        </header>
-
-        <div class="glossaryBody">
-          <div class="glossaryNote" id="glossaryNote">
-            Your grimoire of elements, trials, and lessons.
-          </div>
-          <div class="glossaryList" id="glossaryList"></div>
-        </div>
-
-        <menu>
-          <button value="cancel">Close</button>
-        </menu>
-      </form>
-    </dialog>
-
-    <!-- CHRONICLE (the Guide's ledger of your deeds) -->
-    <dialog class="glossary" id="chronicle">
-      <form method="dialog">
-        <header>
-          <div><b>Chronicle</b></div>
-          <button class="x" value="cancel" aria-label="Close">✕</button>
-        </header>
-        <div class="glossaryBody">
-          <div class="glossaryNote">The Guide's ledger of your deeds.</div>
-          <div class="glossaryList" id="chronicleList"></div>
-        </div>
-        <menu>
-          <button value="cancel">Close</button>
-        </menu>
-      </form>
-    </dialog>
-
-        <!-- MOD CARD OVERLAY -->
-    <dialog class="modOverlay" id="modOverlay">
-  <div class="modCard">
-    <button class="modX" id="modOverlayClose" type="button" aria-label="Close">✕</button>
-
-    <div class="modTop">
-      <img id="modOverlayImg" alt="" />
-      <div class="modMeta">
-        <div class="modName" id="modOverlayName">—</div>
-        <div class="modDesc" id="modOverlayDesc">—</div>
-      </div>
-    </div>
-
-    <div class="modActions">
-      <button id="modOverlayCancel" type="button" class="modBtn ghost">Cancel</button>
-      <button id="modOverlayUse" type="button" class="modBtn primary">Use</button>
-    </div>
-  </div>
-</dialog>
-
-    <!-- SETTINGS -->
-    <dialog class="settings" id="settings">
-      <form method="dialog">
-        <header>
-          <div><b>Settings</b></div>
-          <button class="x" value="cancel" aria-label="Close">✕</button>
-        </header>
-
-        <!-- INFO PANEL -->
-        <section class="infoPanel">
-          <div class="infoRow"><span>Game</span><b>The Balance Protocol</b></div>
-          <div class="infoRow"><span>Player</span><b id="infoPlayer">—</b></div>
-          <div class="infoRow"><span>Class</span><b id="infoArchetype">—</b></div>
-          <div class="infoRow"><span>Level</span><b id="infoLevel">—</b></div>
-          <div class="infoRow"><span>Moves</span><b id="infoMoves">—</b></div>
-          <div class="infoRow"><span>Invalid</span><b id="infoInvalid">—</b></div>
-          <div class="infoRow"><span>Thesis</span><b id="infoThesis">—</b></div>
-        </section>
-
-        <!-- ARCHETYPE (class build) -->
-        <section class="archetypePanel" id="archetypePanel">
-          <div class="archTitle" id="archTitle">Your nature is not yet known.</div>
-          <div class="archTrait" id="archTrait"></div>
-          <div class="archBar" id="archBar" aria-hidden="true"></div>
-        </section>
-
-        <label class="row">
-          <span>API Base</span>
-          <input id="apiBase" class="mono" placeholder="https://..." />
-        </label>
-
-
-        <details class="genDetails">
-          <summary>Generation</summary>
-          <pre id="genReport" class="mono genReport">—</pre>
-        </details>
-
-        <menu>
-  <button id="chronicleBtn" type="button">Chronicle</button>
-  <button id="retryLevelBtn" type="button">Retry Level</button>
-  <button id="factoryResetBtn" type="button" class="danger">Factory Reset</button>
-  <button value="cancel" class="x">Done</button>
-</menu>
-      </form>
-    </dialog>
-
-    <div class="sr" id="statusOut" aria-live="polite">ready</div>
   </main>
 
-<script type="module" src="./src/game/app.js"></script>
+  <!-- Play -->
+  <main id="play" class="scene" aria-label="Trial">
+    <header id="hud">
+      <button class="round" id="hMenu" aria-label="Map"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg></button>
+      <div class="head">
+        <div class="lvl"><b id="hLevel">Trial 1</b><span id="hChapter"></span></div>
+        <div class="tally" id="tally" aria-live="off"><span class="stars" id="hStars"></span><span id="hPours"></span></div>
+      </div>
+      <button class="round" id="hSettings" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h7M17 7h3M4 17h3M13 17h7"/><circle cx="14" cy="7" r="2.6"/><circle cx="10" cy="17" r="2.6"/></svg></button>
+    </header>
+    <div id="sub"><button id="thesis"><span id="thName"></span><i id="fuse" hidden></i></button><button id="bank" aria-label="Your nature"><b>B</b><b>A</b><b>N</b><b>K</b></button></div>
+    <aside id="perch"></aside>
+    <section id="stage" aria-label="Vessels"><div id="vessels"></div></section>
+    <aside id="table" aria-label="Elements on this table"></aside>
+    <div id="whisper" role="status" aria-live="polite"><span class="face"></span><p></p></div>
+    <div id="deadend" hidden><p></p><div></div></div>
+    <nav id="relics" aria-label="Relics"></nav>
+  </main>
+
+  <!-- Results -->
+  <section id="result" class="scene" aria-label="Trial complete" aria-live="polite"></section>
+
+  <!-- Chapter card -->
+  <div id="card" aria-hidden="true"><p id="cId"></p><h2 id="cTitle"></h2><i></i><p id="cEpi"></p></div>
+
+  <!-- The Alchemist speaks -->
+  <section id="say" role="dialog" aria-modal="true" aria-labelledby="sTitle" hidden>
+    <div class="box">
+      <h2 id="sTitle"></h2>
+      <p id="sText"></p><p id="sFull" class="sr" aria-live="polite"></p>
+      <div id="sExtra"></div>
+      <div id="sActs"></div>
+    </div>
+  </section>
+
+  <noscript><p class="fatal">The laboratory runs on JavaScript. Turn it on and come back.</p></noscript>
+  <script type="module" src="./src/game/app.js"></script>
 </body>
 </html>

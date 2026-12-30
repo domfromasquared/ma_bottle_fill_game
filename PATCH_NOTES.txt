@@ -1,3 +1,11 @@
+4.0: The Balance Protocol, rebuilt
+- New WebGL 2 stage: glass, liquid, light and the Alchemist himself. Replaces the DOM/canvas bottles.
+- Levels are proven winnable before play. Veils, instability, corks/keystones and reactions are all live.
+- Stars, map with replays, chapter palettes, resume after closing the page, counsel, dead-end warning.
+- Score and sound effects generated in the browser.
+- Settings: volume, symbols, vibration, motion, graphics. Keyboard and screen-reader play.
+- Fixed: a quest modifier now lasts exactly one trial. Existing ma_save_v1 saves carry over.
+
 Refactor Patch (client)
 - Removed duplicate factory reset handler (was bound twice).
 - Intro DM now gates on ma_introSeen instead of playerName so it always runs once on first load.

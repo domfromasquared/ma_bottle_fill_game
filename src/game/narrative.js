@@ -140,7 +140,7 @@ export function localChapterMonologue(ctx = {}) {
   return { title: `Chapter ${chapter.id} — ${chapter.title}`, body, local: true };
 }
 
-function themeToLine(theme) {
+export function themeToLine(theme) {
   const map = {
     "learning the pour": "The vessels are simple here. They will not stay simple.",
     "elements gain meaning": "Color is not decoration. Each one teaches, each one punishes.",
