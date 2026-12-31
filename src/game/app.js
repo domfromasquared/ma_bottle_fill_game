@@ -8,7 +8,7 @@ import { requestLevel, analyse } from "../core/brain.js";
 import { starsFor, starLimits, UNLOCK } from "../core/levels.js";
 import { Trial } from "./trial.js";
 import { Speech } from "../ui/speech.js";
-import { $, el, star, svg, wait } from "../ui/dom.js";
+import { $, el, star, wait } from "../ui/dom.js";
 import { initSheets, sheetOpen, openMap, openCodex, openSettings, openThesis, openRelic, legend } from "../ui/sheets.js";
 import { loadSave, getSave, patchSave, saveNow, resetSave } from "./save.js";
 import { recordLevelEnd, logCollapse, getActiveTraits, getArchetype, selectMemoriesForDM, markMemoryReferenced, ARCHETYPES, chapterForLevel } from "./progression.js";
@@ -169,9 +169,10 @@ function hud() {
   const done = trial.board.bottles.filter((b) => b.length === spec.shape.cap && b.every((c) => c === b[0])).length / spec.elements.length; gfx.parTo = [done * 0.5, 0];
   if (getComputedStyle($("table")).display !== "none") { const seen = new Set(spec.elements.filter((_, c) => trial.board.bottles.some((b, i) => b.some((x, k) => x === c && !trial.hidden[i][k])))); const key = [...seen].join() + level; if ($("table").dataset.k !== key) { $("table").dataset.k = key; $("table").replaceChildren(el("p.kick", { textContent: "On this table" }), legend(spec, seen)); } }
 }
+const COUNSEL = ["ready", "used"].map((x) => `./assets/relics/counsel_${x}.webp`); new Image().src = COUNSEL[1]; // his face on the counsel button: content until asked, then let down
 function relicBar() {
-  const left = trial.uses, bar = $("relics"); if (!bar.children.length) for (const k of ["key", "rewind", "vessel", "counsel"]) { const R = V.RELICS[k]; bar.append(el("button.relic", { "data-k": k, onclick: () => useRelic(k) }, R.img ? el("img", { src: `./assets/relics/${R.img}.webp`, alt: "", draggable: false }) : svg(["M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z", "M12 9a3 3 0 100 6 3 3 0 000-6z"]), el("i"), el("span"))); }
-  for (const b of bar.children) { const k = b.dataset.k, n = left[k], can = k === "counsel" || (k === "key" ? trial.corked : k === "rewind" ? trial.history.length : true) && n > 0; b.classList.toggle("off", !can); b.querySelector("i").textContent = k === "counsel" ? "" : n; b.querySelector("span").textContent = { key: "Key", rewind: "Rewind", vessel: "Vessel", counsel: "Counsel" }[k]; b.setAttribute("aria-label", k === "counsel" ? "Counsel: show the next pour" : `${V.RELICS[k].name}, ${n} left`); }
+  const left = trial.uses, bar = $("relics"); if (!bar.children.length) for (const k of ["key", "rewind", "vessel", "counsel"]) { const R = V.RELICS[k]; bar.append(el("button.relic", { "data-k": k, onclick: () => useRelic(k) }, el("img", { src: k === "counsel" ? COUNSEL[0] : `./assets/relics/${R.img}.webp`, alt: "", draggable: false }), el("i"), el("span"))); }
+  for (const b of bar.children) { const k = b.dataset.k, n = left[k], can = k === "counsel" || (k === "key" ? trial.corked : k === "rewind" ? trial.history.length : true) && n > 0; b.classList.toggle("off", !can); b.querySelector("i").textContent = k === "counsel" ? "" : n; b.querySelector("span").textContent = { key: "Key", rewind: "Rewind", vessel: "Vessel", counsel: "Counsel" }[k]; if (k === "counsel") { const im = b.querySelector("img"), src = COUNSEL[+trial.hinted]; if (im.getAttribute("src") !== src) im.src = src; } b.setAttribute("aria-label", k === "counsel" ? `Counsel: show the next pour${trial.hinted ? ". Already asked on this trial" : ""}` : `${V.RELICS[k].name}, ${n} left`); }
 }
 let hushTimer = 0, lastWhisper = 0;
 function whisper(text, m = mood, hold = 3200, quiet) { if (!text) return; const w = $("whisper"); w.querySelector("p").textContent = text; w.firstElementChild.style.backgroundImage = `url(./assets/ma/${m}.webp), radial-gradient(#4a3486, #17102f)`; w.classList.add("on"); clearTimeout(hushTimer); hushTimer = setTimeout(hush, hold); if (perched()) { gfx.showMA(m, perchRect()); gfx.talk(true); setTimeout(() => !speech.open && gfx.talk(false), 900); } if (!quiet && Date.now() - lastWhisper > 600) for (let i = 0; i < 4; i++) setTimeout(() => audio.blip(m), i * 85); lastWhisper = Date.now(); }
