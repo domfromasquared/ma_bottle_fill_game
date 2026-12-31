@@ -149,7 +149,7 @@ export function recordLevelEnd(ctx) {
       arch.current = lead.topK;
       arch.confidence = Math.min(0.95, 0.4 + (lead.margin - 1) * 0.3);
       arch.named = true;
-      arch.tier = lead.topV >= ASCEND_MIN_COUNT ? 3 : 2;
+      arch.tier = lead.topV >= ASCEND_MIN_COUNT || (prevTier === 3 && !shifted) ? 3 : 2;
       const trait = ARCHETYPES[lead.topK].trait.id;
       if (!arch.traits.includes(trait)) arch.traits = [trait]; // one signature trait, follows your class
       if (!wasNamed || shifted) {

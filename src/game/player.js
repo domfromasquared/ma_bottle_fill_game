@@ -3,6 +3,7 @@
 import { getJSON, setJSON, setNum } from "../utils/storage.js";
 import { makeRng, hashSeed, randInt } from "../utils/rng.js";
 import { getSave, patchSave } from "./save.js";
+import { estimate } from "./bank.js";
 
 export const NAME_MAX = 14;
 export const getName = () => (localStorage.getItem("ma_playerName") || getSave().playerName || "").trim();
@@ -30,20 +31,14 @@ export function scheduleNode(level) { const c = appearances() + 1; setNum("ma_dm
 export const usedVoices = () => getJSON("ma_usedVoiceIds", []);
 export const markVoices = (ids) => setJSON("ma_usedVoiceIds", [...new Set([...usedVoices(), ...ids])].slice(-60));
 
-/* ---------------- Play signature → BANK ---------------- */
+/* ---------------- Play signature, and the BANK estimate (bank.js) ---------------- */
 export const sig = { moves: 0, invalid: 0, undos: 0, resets: 0, times: [], last: 0 };
 export function noteMove(ok) { const now = Date.now(); if (ok) { sig.moves++; if (sig.last && now - sig.last < 20000) sig.times.push(now - sig.last); sig.last = now; if (sig.times.length > 40) sig.times.shift(); } else sig.invalid++; }
 export const breakRhythm = () => { sig.last = 0; };
 const pace = () => { const a = sig.times.slice(-12); return a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0; };
-export function inferBANK(level, used = { key: 0, rewind: 0, vessel: 0 }) {
-  const p = pace(), inv = sig.moves ? sig.invalid / sig.moves : 0, res = sig.resets / Math.max(1, level), s = { B: 0, A: 0, N: 0, K: 0 };
-  s.B += (p > 1400 ? 1.2 : 0) + (inv < 0.1 ? 1 : 0) + (used.rewind >= 2 ? 0.2 : 0);
-  s.A += (p && p < 900 ? 1.2 : 0) + (inv < 0.22 ? 0.5 : 0) + (used.rewind ? 0.35 : 0);
-  s.N += (res > 0.3 ? 1 : 0) + (inv > 0.18 ? 0.6 : 0) + (used.vessel ? 0.6 : 0);
-  s.K += (inv > 0.12 ? 0.7 : 0) + (res < 0.25 ? 0.7 : 0) + (used.key ? 0.6 : 0);
-  const [[bank, a], [, b]] = Object.entries(s).sort((x, y) => y[1] - x[1]);
-  return { bank, confidence: Number(Math.max(0.25, Math.min(0.92, 0.35 + (a - b) * 0.55)).toFixed(2)) };
-}
+export const readBANK = () => estimate(getSave().bank);
+// For the story and its server, which always need one letter to speak to.
+export function inferBANK() { const e = readBANK(); return { bank: e.lead || "K", confidence: Number((0.25 + e.sure * 0.67).toFixed(2)) }; }
 export function sinTags(level) {
   const q = getJSON("ma_sinQueue", []), t = q.length ? [q.shift()] : []; setJSON("ma_sinQueue", q);
   if (sig.resets >= 2 && sig.resets > level / 2) t.push("over_reset"); if (pace() > 1500) t.push("hesitation"); if (sig.moves && sig.invalid / sig.moves > 0.18) t.push("indecision");

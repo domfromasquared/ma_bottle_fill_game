@@ -16,7 +16,7 @@ Lift a vessel, then choose where it pours. Dragging works too. Like settles only
 |---|---|
 | 1 | Pour and seal |
 | 6 | Veiled vessels hide everything below the surface |
-| 11 | Neglected mixed vessels tremble; from 13 they shatter |
+| 11 | Full vessels of incompatible elements turn volatile and shake if left alone; from 13 they shatter |
 | 16 | Corked vessels open when the element on the wax is completed |
 | 21 | Reactions: seal the thesis element before the count runs out |
 | 31+ | The Deepening: endless, with taller vessels now and then |
@@ -44,10 +44,20 @@ Every board is solved by the machine before you see it, inside its own timers.
 
     node tests/core.test.mjs
     node tests/trial.test.mjs
+    node tests/bank.test.mjs
     node tools/stamp.mjs --check
 
 Run `node tools/stamp.mjs` before every push. It gives scripts and styles a new address per
 release, so browsers never mix saved files from two releases.
+
+## The BANK estimate
+
+`src/game/bank.js` guesses a player's BANK order from habits: pace, planning, tidy play, spare
+vessels, risk, Key or keystone, veils, Counsel, reading, replays, returning after a loss, regular
+hours. It only watches and never changes a trial. The weights are informed guesses, checked only
+against simulated players, so certainty is capped. Each trial's raw signals are kept in the save and
+in the exported play log (`bank_signals`), so the weights can be refitted once real players have also
+taken a BANK assessment. Then replace `SIGNALS` and `LEVEL`, and raise `CEILING`.
 
 🧬 The Element Legend (Chemical Meaning)
 

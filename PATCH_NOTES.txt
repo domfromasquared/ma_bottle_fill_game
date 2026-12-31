@@ -10,9 +10,16 @@
 - Trial 1 is guided by a hand that shows what to tap. Trials 2 to 5 introduce stars, Rewind, Counsel and Vessel, one each.
 - Every new rule opens with an animated card, then points at the real thing on the board.
 - Refused pours, shaking vessels, countdowns and lost trials now say what to do about it.
+- Shaking vessels are explained: incompatible elements packed together react and turn volatile.
 - Settings > How to play: every lesson so far, and "Teach me again as I play".
 - Counsel shows his face: content until asked, disappointed after.
 - Fixed: a phone could mix saved files from two releases, which left the Counsel button blank. Files now carry a release stamp.
+
+4.2: A better read of BANK
+- BANK is now estimated from sixteen habits instead of speed, mistakes and restarts. The rules, levels and controls are unchanged.
+- Codex > Nature shows the full order, how sure it is, and the habits behind it.
+- Old votes are set aside. A name already earned, and its gift, stay until new votes say otherwise.
+- The play log carries each trial's raw signals for later testing against real assessments.
 
 Refactor Patch (client)
 - Removed duplicate factory reset handler (was bound twice).

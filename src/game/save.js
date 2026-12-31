@@ -23,6 +23,7 @@ export function defaultSave() {
       named: false,
       traits: [],         // persistent perk ids
     },
+    bank: { trials: [], days: {}, lostAt: 0 }, // what BANK is estimated from: see bank.js
     chronicle: [],        // capped ring of deeds, newest last
     codex: { elements: {}, theses: {}, lessons: {} },
     chapters: { currentId: "I", reached: ["I"] },
@@ -45,6 +46,8 @@ let _timer = null;
 function migrate(s) {
   const base = defaultSave();
   if (!s || typeof s !== "object") return base;
+  // Votes from before 4.2 measured speed and mistakes. Set them aside; the name and its gift stay until new votes say otherwise.
+  if (!s.bank && s.archetype?.counts) s = { ...s, archetype: { ...s.archetype, before: s.archetype.counts, counts: undefined } };
   // Deep-merge known sub-objects so new fields appear on old saves.
   return {
     ...base,
@@ -57,6 +60,7 @@ function migrate(s) {
       counts: { ...base.archetype.counts, ...((s.archetype || {}).counts || {}) },
       traits: Array.isArray(s.archetype?.traits) ? s.archetype.traits : [],
     },
+    bank: { ...base.bank, ...(s.bank || {}), trials: Array.isArray(s.bank?.trials) ? s.bank.trials : [], days: { ...(s.bank?.days || {}) } },
     chronicle: Array.isArray(s.chronicle) ? s.chronicle : [],
     codex: {
       elements: { ...(s.codex?.elements || {}) },

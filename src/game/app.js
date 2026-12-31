@@ -17,6 +17,7 @@ import { localQuestNode, localChapterMonologue, themeToLine } from "./narrative.
 import { log } from "./telemetry.js";
 import * as P from "./player.js";
 import * as V from "./voice.js";
+import { Watch, remember, visit, readSignal } from "./bank.js";
 import { pickLoreLine } from "../../element_schema.js";
 import { prefersReducedMotion, setReducedMotion, setHaptics, vibrate } from "./motion.js";
 import { postJSON } from "../utils/http.js";
@@ -35,6 +36,7 @@ const chapterIndex = (lvl) => Math.min(6, Math.floor((lvl - 1) / 5));
 
 let gfx, audio, speech, trial = null, scene = "boot", level = 1, seed = 0;
 let picked = -1, queue = [], epoch = 0, idleTimer = 0, guide = null, aimed = null, bankNow = "K", mood = "encouraging", ending = false, failed = false, pending = null;
+let watch = null, between = { reads: [] }, owed = 0; // what BANK is read from: this trial, the time since the last, and a pass that could be cleaner
 
 /* ================= Boot ================= */
 function boot() {
@@ -44,10 +46,10 @@ function boot() {
   try { gfx = new Renderer($("gl")); } catch (e) {
     console.error(e); document.body.replaceChildren(el("p.fatal", { textContent: "This laboratory needs WebGL 2, and this browser will not provide it. Update the browser, or turn on hardware acceleration, and come back." })); return;
   }
-  audio = Audio.guard(new Audio()); speech = new Speech(gfx, audio); initSheets(audio, gfx); applySettings();
+  audio = Audio.guard(new Audio()); speech = new Speech(gfx, audio); speech.onRead = (words, ms) => { const v = readSignal(words, ms); if (v !== undefined) between.reads.push(v); }; initSheets(audio, gfx); applySettings();
   gfx.onStopper = (i) => { audio.stopper(); vibrate(12); void i; }; gfx.resize();
   const wake = () => audio.start(); for (const e of ["pointerdown", "keydown"]) addEventListener(e, wake, { capture: true });
-  document.addEventListener("visibilitychange", () => { audio.suspend(document.hidden); last = 0; });
+  document.addEventListener("visibilitychange", () => { audio.suspend(document.hidden); last = 0; watch?.pause(); });
   addEventListener("resize", relayout); addEventListener("orientationchange", relayout);
   wireTitle(); wirePlay(); new ResizeObserver(relayout).observe($("stage")); requestAnimationFrame(frame); goTitle(true);
   if (P.isLocal) window.__ma = { get trial() { return trial; }, get gfx() { return gfx; }, get scene() { return scene; }, get audio() { return audio; }, get queue() { return queue.length; }, startLevel };
@@ -81,8 +83,9 @@ function goTitle(first) {
 }
 function wireTitle() {
   $("tPlay").onclick = async () => { audio.start(); audio.ui(); gfx.hideMA(); if (localStorage.getItem("ma_introSeen") !== "1") await intro(); startLevel(level); };
-  $("tMap").onclick = () => openMap(startLevel); $("tCodex").onclick = () => openCodex(); $("tSettings").onclick = () => openSettings({ apply: applySettings, guide: openGuide, reset: eraseAll });
+  $("tMap").onclick = () => openMap(startLevel); $("tCodex").onclick = () => { between.study = 1; openCodex(); }; $("tSettings").onclick = () => openSettings({ apply: applySettings, guide: readGuide, reset: eraseAll });
 }
+const readGuide = () => { between.study = 1; openGuide(); };
 async function intro() {
   setScene("story"); let r = await speech.say({ mood: "impressed", ...V.INTRO, input: { max: P.NAME_MAX, placeholder: "Your name" }, choices: [{ label: "Sign it", value: "ok" }, { label: "Skip", value: "skip" }], keep: true }), words = null;
   while (r.choice === "ok" && r.text) {
@@ -105,7 +108,7 @@ async function fromServer(path, body, ms) {
   const res = await Promise.race([postJSON(base, path, body), new Promise((_, no) => { t = setTimeout(() => no(new Error("slow")), ms); })]).finally(() => clearTimeout(t)); if (!res?.payload) throw new Error("empty"); return res.payload;
 }
 function questContext(lvl) {
-  const { bank, confidence } = P.inferBANK(lvl), a = getArchetype(), ch = chapterForLevel(lvl);
+  const { bank, confidence } = P.inferBANK(), a = getArchetype(), ch = chapterForLevel(lvl);
   return { act: Math.floor((lvl - 1) / 5) + 1, questId: getSave().progress.questId, level: lvl, playerName: P.getName() || "Acolyte", bankPrimary: bank, bankConfidence: confidence, sinTags: P.sinTags(lvl), seed, wantModifier: true, foreshadowOnly: lvl >= 6 && lvl < UNLOCK.keystone,
     archetype: a.identity ? { key: a.current, title: a.identity.title, essence: a.identity.essence, tier: a.tier, named: a.named } : null, memory: selectMemoriesForDM(bank), chapter: { id: ch.id, title: ch.title, theme: ch.theme }, used_voice_ids: P.usedVoices() };
 }
@@ -121,17 +124,17 @@ async function questNode(lvl) {
 /* ================= Starting a trial ================= */
 const modFor = (n) => { const m = getSave().nextMod; return m?.level === n ? m.mod : null; };
 async function startLevel(n, { fresh = false } = {}) {
-  const my = ++epoch; stopIdle(); level = n; queue = []; picked = -1; ending = false; failed = false; guide = null; $("deadend").hidden = true; hush(); trial = null; $("result").replaceChildren();
+  const my = ++epoch, again = fresh || !!getSave().levels[n]; stopIdle(); if (owed) { if (n === owed) between.perfect = 1; else if (n > owed) between.perfect ??= -0.25; owed = 0; } else if (!fresh && getSave().levels[n]?.stars < 3) between.perfect = 1; watch = null; level = n; queue = []; picked = -1; ending = false; failed = false; guide = null; $("deadend").hidden = true; hush(); trial = null; $("result").replaceChildren();
   patchSave((s) => { s.progress.level = n; s.progress.questId = n; s.progress.act = Math.floor((n - 1) / 5) + 1; s.progress.highestLevel = Math.max(s.progress.highestLevel, n); });
   gfx.clear(); gfx.relax(); placeButtons(); gfx.dangerTo = 0; audio.setTension(0); gfx.focusTo = 0; palette(n); setScene("story"); gfx.hideMA();
   let spec; try { spec = await requestLevel(seed, n, modFor(n)); } catch (e) { console.error(e); patchSave((s) => { s.nextMod = null; }); spec = await requestLevel(seed, n, null); }
   if (my !== epoch) return; await before(n, spec, fresh); if (my !== epoch) return;
 
   trial = new Trial(spec, getActiveTraits()); const r = getSave().resume; if (!fresh && r?.seed === seed && r.level === n) trial.load(r); else patchSave((s) => { s.resume = null; });
-  bankNow = P.inferBANK(n).bank; mood = P.normMood(getSave().dm.mood); P.breakRhythm(); buildVessels(); setScene("play");
+  watch = new Watch({ par: spec.par, colours: spec.elements.length, corked: trial.corked, again, started: trial.pours > 0 }); bankNow = P.inferBANK().bank; patchSave((s) => visit(s.bank)); mood = P.normMood(getSave().dm.mood); P.breakRhythm(); buildVessels(); setScene("play");
   gfx.setBoard({ board: trial.board, hidden: trial.hidden, elements: spec.elements, reaction: spec.reaction }); hud(); relayout(); gfx.setStages(trial.stages); restoreCompanion();
   const { shape } = spec; log("level_start", { level: n, capacity: shape.cap, corkedCount: trial.board.locked.filter(Boolean).length, sealedUnknownCount: spec.hidden.filter((h) => h.some(Boolean)).length, keystoneElementSym: spec.elements[trial.board.keystone] ?? null, keystoneBottleIndex: null, instabilityEnabled: !!spec.instability });
-  await teach(n, spec, my);
+  await teach(n, spec, my); if (my === epoch) watch.ready(Date.now());
 }
 // One story beat per trial, most important first; lessons always run when a new law appears.
 async function before(n, spec, fresh) {
@@ -164,7 +167,7 @@ function hud() {
   $("tally").title = `${trial.pours} pours${best ? `, best ${best}` : ""}`; $("tally").setAttribute("aria-label", `${trial.pours} pours. On course for ${got} stars.`);
   const r = V.ruleOf(spec.thesisKey), f = trial.fuse, fu = $("fuse"); $("thName").textContent = r.name; fu.hidden = !spec.reaction;
   if (spec.reaction) { const sym = V.symbolOf(r.element); fu.textContent = f === null ? `${sym} is safe` : `Finish ${sym}: ${Math.max(0, f)} left`; fu.className = f === null ? "safe" : f <= 5 ? "hot" : ""; }
-  [...$("bank").children].forEach((b) => b.classList.toggle("on", b.textContent === bankNow)); relicBar();
+  const read = P.readBANK(); [...$("bank").children].forEach((b) => b.classList.toggle("on", b.textContent === read.lead)); $("bank").setAttribute("aria-label", read.lead ? `Your nature, so far: ${read.order.join(", ")}` : "Your nature: not yet known"); relicBar();
   const danger = Math.max(0, ...trial.stages.map((s) => [0, 0.25, 0.6, 1, 1][s]), f !== null && f <= 6 ? (7 - f) / 6 : 0); gfx.dangerTo = danger; audio.setTension(danger);
   const done = trial.board.bottles.filter((b) => b.length === spec.shape.cap && b.every((c) => c === b[0])).length / spec.elements.length; gfx.parTo = [done * 0.5, 0];
   if (getComputedStyle($("table")).display !== "none") { const seen = new Set(spec.elements.filter((_, c) => trial.board.bottles.some((b, i) => b.some((x, k) => x === c && !trial.hidden[i][k])))); const key = [...seen].join() + level; if ($("table").dataset.k !== key) { $("table").dataset.k = key; $("table").replaceChildren(el("p.kick", { textContent: "On this table" }), legend(spec, seen)); } }
@@ -198,8 +201,8 @@ function wirePlay() {
   st.addEventListener("pointerdown", (e) => { if (e.button || !e.isPrimary) return; down = at(e); was = picked; if (down < 0) { if (picked >= 0) pick(-1); return; } if (down !== picked) tap(down); });
   st.addEventListener("pointerup", (e) => { if (down < 0) return; const up = at(e); if (up >= 0 && up !== down && picked === down) tap(up); else if (up === down && was === down && picked === down) pick(-1); down = -1; }); // drag to pour; second tap sets it back down
   st.addEventListener("pointercancel", () => { down = -1; });
-  $("hMenu").onclick = () => openMap(startLevel); $("hSettings").onclick = () => openSettings({ apply: applySettings, guide: openGuide, restart, home: goTitle, reset: eraseAll });
-  $("thesis").onclick = () => trial && openThesis(trial); $("bank").onclick = () => openCodex("Nature");
+  $("hMenu").onclick = () => { watch?.pause(); openMap(startLevel); }; $("hSettings").onclick = () => { watch?.pause(); openSettings({ apply: applySettings, guide: readGuide, restart, home: goTitle, reset: eraseAll }); };
+  $("thesis").onclick = () => { if (!trial) return; between.study = 1; watch?.pause(); openThesis(trial); }; $("bank").onclick = () => { watch?.pause(); openCodex("Nature"); };
   addEventListener("keydown", (e) => {
     if (scene !== "play" || speech.open || sheetOpen() || e.metaKey || e.ctrlKey || e.altKey || /INPUT|SELECT/.test(e.target.tagName)) return; const k = e.key.toLowerCase();
     if (/^[1-9]$/.test(k)) tap(Number(k) - 1); else if (k === "z" || k === "u") useRelic("rewind"); else if (k === "h") useRelic("counsel"); else if (k === "r") restart(); else if (k === "escape") { if (picked >= 0) pick(-1); else $("hSettings").click(); }
@@ -215,8 +218,9 @@ function tap(i) {
   if (scene !== "play" || !trial || trial.over || ending || speech.open || i >= trial.board.bottles.length) return; touchIdle();
   if (picked < 0) { if (trial.canLift(i)) pick(i); else refuse(trial.board.locked[i] ? "cork" : trial.board.bottles[i].length ? "sealed" : "empty", i); return; }
   if (i === picked) return pick(-1);
-  const from = picked, r = trial.pour(from, i); P.noteMove(r.ok); log("pour_attempt", { level, moveIndex: trial.pours, from, to: i, legal: r.ok, blockedBy: r.why || null, fromType: kind(from), toType: kind(i) });
-  if (!r.ok) { refuse(r.why, i, from); if (trial.canLift(i)) pick(i); return; }
+  const from = picked, tense = trial.stages.some((s) => s >= 2) || (trial.fuse !== null && trial.fuse <= 5), r = trial.pour(from, i); P.noteMove(r.ok); log("pour_attempt", { level, moveIndex: trial.pours, from, to: i, legal: r.ok, blockedBy: r.why || null, fromType: kind(from), toType: kind(i) });
+  if (!r.ok) { watch?.refuse(); refuse(r.why, i, from); if (trial.canLift(i)) pick(i); return; }
+  watch?.pour(Date.now(), { from, colour: r.colour, stages: r.stages, revealed: r.revealed, released: r.released.length > 0, empties: trial.board.bottles.filter((b) => !b.length).length, tense }); settleGrace();
   picked = -1; gfx.select(-1); gfx.hint(-1, -1); hush(); $("deadend").hidden = true; log("pour_execute", { level, moveIndex: trial.pours, from, to: i, segments: r.amount, isWin: r.over === "win" });
   if (guide) guide.on = false; if (r.over) ending = true; queue.push(r); pump(); label(); hud(); keep(); if (!r.over) checkDead();
 }
@@ -308,13 +312,13 @@ function useRelic(k) {
   const t = trial, R = V.RELICS[k]; if (!t || ending || scene !== "play" || speech.open) return;
   const no = (m) => { audio.refuse(); whisper(m, "annoyed", 2400, true); };
   if (k !== "counsel") { if (!t.uses[k]) return no(R.spent); if ((k === "key" && !t.corked) || (k === "rewind" && !t.history.length) || (k === "vessel" && t.board.bottles.length >= 14)) return no(R.none); }
-  const go = () => { if (t === trial) invoke(k, R); }; if (getSave().seen[`relic_${k}`]) return go(); openRelic(R, () => { patchSave((s) => { s.seen[`relic_${k}`] = 1; }); go(); });
+  const go = () => { if (t === trial) invoke(k, R); }; watch?.pause(); if (getSave().seen[`relic_${k}`]) return go(); openRelic(R, () => { patchSave((s) => { s.seen[`relic_${k}`] = 1; }); go(); });
 }
 function invoke(k, R) {
   const t = trial; picked = -1; gfx.select(-1); $("deadend").hidden = true; touchIdle();
   if (k === "counsel") return counsel(t);
-  if (k === "rewind") { if (!t.rewind()) return; P.sig.undos++; resync(); audio.rewind(); gfx.shock(innerWidth / 2, innerHeight / 2, 0.5); whisper(R.line, "amused", 2200, true); }
-  if (k === "key") { resyncIfBusy(); const f = t.key(); if (!f) return; gfx.release(f); audio.release(); log("deco_key_use", { level, moveIndex: t.pours, unlockedCount: f.length }); log("cork_unlock", { level, moveIndex: t.pours, method: "deco_key", count: f.length }); whisper(R.line, "satisfied", 2600, true); }
+  if (k === "rewind") { if (!t.rewind()) return; watch?.rewind(); P.sig.undos++; resync(); audio.rewind(); gfx.shock(innerWidth / 2, innerHeight / 2, 0.5); whisper(R.line, "amused", 2200, true); }
+  if (k === "key") { resyncIfBusy(); const f = t.key(); if (!f) return; watch?.key(); gfx.release(f); audio.release(); log("deco_key_use", { level, moveIndex: t.pours, unlockedCount: f.length }); log("cork_unlock", { level, moveIndex: t.pours, method: "deco_key", count: f.length }); whisper(R.line, "satisfied", 2600, true); }
   if (k === "vessel") { resyncIfBusy(); if (!t.vessel()) return; gfx.addVessel(); $("vessels").append(vesselButton(t.board.bottles.length - 1)); placeButtons(); audio.stopper(); whisper(R.line, "encouraging", 2600, true); }
   ending = false; failed = false; label(); hud(); keep(); checkDead(); if (guide) guideNext();
 }
@@ -322,19 +326,28 @@ function resync() { queue = []; ending = false; gfx.board = trial.board; gfx.syn
 const resyncIfBusy = () => { if (queue.length || !gfx.idle) resync(); };
 async function counsel(t) {
   const r = await analyse(t.board, 60000); if (t !== trial || t.over) return; if (r.status === "dead") { audio.refuse(); whisper("There is nothing left to advise. Rewind, or start over.", "disappointed"); checkDead(); return; } if (!r.moves?.length) { whisper("Even I need a moment with this one. Clear something and ask again.", "annoyed"); return; }
-  t.hinted = true; keep(); gfx.hint(...r.moves[0]); audio.hint(); whisper(V.RELICS.counsel.line, "encouraging", 2600, true); hud();
+  t.hinted = true; watch?.pause(); keep(); gfx.hint(...r.moves[0]); audio.hint(); whisper(V.RELICS.counsel.line, "encouraging", 2600, true); hud();
 }
-async function restart() { if (!trial) return; if (!trial.over && trial.pours) { P.sig.resets++; if (trial.pours > 3) record("deadlock"); } startLevel(level, { fresh: true }); }
+async function restart() { if (!trial) return; if (!trial.over && trial.pours) { P.sig.resets++; if ($("deadend").hidden) between.perfect = 1; else patchSave((s) => { s.bank.lostAt = Date.now(); }); if (trial.pours > 3) record("deadlock"); } startLevel(level, { fresh: true }); }
 
 /* ================= Endings ================= */
 function record(result) {
-  const t = trial; bankNow = P.inferBANK(level, t.used).bank;
+  const t = trial; readTrial(result); bankNow = P.inferBANK().bank;
   log("level_end", { level, result, moves: t.pours, invalid: t.invalid, undos: t.undos, resets: P.sig.resets });
-  return recordLevelEnd({ result, level, thesisKey: t.spec.thesisKey, elementsInPlay: t.spec.elements, pours: t.poured, bankVote: bankNow, trapLive: !!t.spec.reaction, cleanLevel: t.invalid === 0, struggled: t.invalid >= 6, sig: { moves: t.pours, invalid: t.invalid, undos: t.undos, resets: P.sig.resets } }).unlocks || [];
+  return recordLevelEnd({ result, level, thesisKey: t.spec.thesisKey, elementsInPlay: t.spec.elements, pours: t.poured, bankVote: P.readBANK().lead, trapLive: !!t.spec.reaction, cleanLevel: t.invalid === 0, struggled: t.invalid >= 6, sig: { moves: t.pours, invalid: t.invalid, undos: t.undos, resets: P.sig.resets } }).unlocks || [];
 }
+// Guided pours are the hand's, not the player's, so the first trial says nothing.
+function readTrial(result) {
+  const t = trial, { reads, ...extra } = between, w = watch; between = { reads: [] }; watch = null; if (!w || guide) return;
+  extra.help = t.hinted ? 1 : -0.15; extra.study ??= -0.2; if (reads.length) extra.story = reads.reduce((a, b) => a + b, 0) / reads.length;
+  const signals = w.signals({ result, pours: t.pours, extra }); patchSave((s) => remember(s.bank, { level, result, at: Date.now(), signals }));
+  const e = P.readBANK(); log("bank_signals", { level, result, signals, share: e.share, order: e.order, sure: e.sure });
+}
+// After a loss: do they come straight back? Judged on the fourth pour of the next attempt.
+function settleGrace() { const at = getSave().bank.lostAt; if (!at || trial.pours < 4) return; const min = (Date.now() - at) / 60000; between.grace = min < 10 ? 0.4 : min > 60 ? -0.8 : 0; patchSave((s) => { s.bank.lostAt = 0; }); }
 async function win() {
   const t = trial, my = epoch, stars = starsFor(t.spec.par, t.pours, t.hinted), old = getSave().levels[level], unlocks = record("win"), m = P.judge("win", t, stars), n = level + 1; mood = m; stopIdle(); hush(); if (guide) { guide = null; clearTimeout(guideTimer); mark("guided"); }
-  patchSave((s) => { s.levels[level] = { stars: Math.max(stars, old?.stars || 0), best: Math.min(t.pours, old?.best ?? 1e9) }; s.resume = null; s.progress.highestLevel = Math.max(s.progress.highestLevel, n); s.progress.level = s.progress.questId = n; const a = unlocks.find((u) => u.type.startsWith("archetype_")); if (a) s.pendingNaming = a; }); saveNow();
+  patchSave((s) => { s.levels[level] = { stars: Math.max(stars, old?.stars || 0), best: Math.min(t.pours, old?.best ?? 1e9) }; s.resume = null; owed = Math.max(stars, old?.stars || 0) < 3 ? level : 0; s.progress.highestLevel = Math.max(s.progress.highestLevel, n); s.progress.level = s.progress.questId = n; const a = unlocks.find((u) => u.type.startsWith("archetype_")); if (a) s.pendingNaming = a; }); saveNow();
   gfx.victory(); audio.victory(); vibrate([12, 40, 12, 40, 30]); gfx.dangerTo = 0; audio.setTension(0); restoreCompanion(m); requestLevel(seed, n, modFor(n)).catch(() => {}); prefetchNode(n);
   await wait(prefersReducedMotion() ? 300 : 1250); if (my !== epoch) return;
   const [head, line] = V.VERDICT[m] || V.VERDICT.satisfied, rs = [0, 1, 2].map((i) => star(false, "big")), better = old?.best && t.pours < old.best, notes = unlocks.filter((u) => !u.type.startsWith("archetype_")).map((u) => (u.type === "mastery" ? `Mastered ${u.name}` : u.state === "survived" ? `Survived ${u.name}` : `Resolved ${u.name}`));
@@ -348,7 +361,7 @@ async function fail(why) {
   const f = V.failure(why, bankNow, t.spec.thesisKey); mood = P.judge(why, t); const c = [];
   if (why !== "reaction" && t.uses.rewind && t.history.length) c.push({ label: "Rewind", value: "rewind" }); if (why === "stuck" && t.uses.vessel) c.push({ label: "Add a vessel", value: "vessel" }); c.push({ label: "Start over", value: "again" });
   const pickd = await speech.say({ ...f, mood: why === "stuck" ? f.mood : mood, choices: c }); if (my !== epoch) return;
-  if (pickd === "again") { record(why === "stuck" ? "deadlock" : why); P.sig.resets++; startLevel(level, { fresh: true }); return; }
+  if (pickd === "again") { patchSave((s) => { s.bank.lostAt = Date.now(); }); record(why === "stuck" ? "deadlock" : why); P.sig.resets++; startLevel(level, { fresh: true }); return; }
   ending = false; invoke(pickd, V.RELICS[pickd]); restoreCompanion("annoyed"); startIdle();
 }
 

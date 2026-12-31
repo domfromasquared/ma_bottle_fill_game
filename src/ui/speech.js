@@ -18,8 +18,8 @@ export class Speech {
     g.focusTo = 1; g.showMA(mood, this.frame()); this.audio.whoosh(); $("sTitle").textContent = title; acts.replaceChildren(); extra.replaceChildren();
     let result;
     for (let p = 0; p < pages.length; p++) {
-      const last = p === pages.length - 1; acts.replaceChildren(); await this._type(text, pages[p], mood);
-      if (!last) { const next = el("button.more", { "aria-label": "Next", textContent: "▸" }); acts.append(next); next.focus({ preventScroll: true }); await new Promise((r) => { this._advance = r; next.onclick = r; }); this._advance = null; this.audio.ui(); continue; }
+      const last = p === pages.length - 1; acts.replaceChildren(); const since = Date.now(), read = () => this.onRead?.(pages[p].split(/\s+/).length, Date.now() - since); await this._type(text, pages[p], mood);
+      if (!last) { const next = el("button.more", { "aria-label": "Next", textContent: "▸" }); acts.append(next); next.focus({ preventScroll: true }); await new Promise((r) => { this._advance = r; next.onclick = r; }); this._advance = null; read(); this.audio.ui(); continue; }
       result = await new Promise((done) => {
         let field;
         if (input) { field = el("input", { type: "text", maxLength: input.max, placeholder: input.placeholder, "aria-label": input.placeholder, autocomplete: "off", spellcheck: false, enterKeyHint: "done" }); extra.append(field); field.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); acts.querySelector("button")?.click(); } }; }
@@ -27,7 +27,7 @@ export class Speech {
         (field || acts.querySelector("button"))?.focus({ preventScroll: true });
         if (choices.length === 1 && !input) this._advance = () => acts.querySelector("button")?.click();
       });
-      this._advance = null;
+      this._advance = null; if (choices.length === 1 && !input) read();
     }
     extra.replaceChildren(); if (!keep) this.close(back); return result;
   }

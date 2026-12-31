@@ -29,11 +29,11 @@ export const TIPS = {
   counsel: "Stuck? Tap Counsel to see the next pour. It costs the third star.",
   vessel: "Out of room? This adds an empty vessel. One per trial.",
   veil: "This one is veiled. Pour off the top colour to see the next.",
-  instability: "Don’t leave full, mixed vessels alone for too long. They shake.",
-  collapse: "If a vessel shakes, pour from it before it breaks.",
+  instability: "These elements don’t mix. Leave a full vessel of them too long and it turns volatile.",
+  collapse: "A shaking vessel is a volatile mix. Pour some out before it bursts.",
   keystone: (e) => `Corked. Fill a vessel with ${e} to open it.`,
   reaction: (e) => `Fill a vessel with ${e} before this count runs out.`,
-  shaking: (breaks) => `This one is shaking. Pour from it${breaks ? " before it breaks" : " to calm it"}.`,
+  shaking: (breaks) => `The elements in here are reacting. Pour some out ${breaks ? "before it bursts" : "to settle it"}.`,
 };
 
 export const RELICS = {
@@ -44,16 +44,16 @@ export const RELICS = {
 };
 
 const W2 = {
-  A: ["You ignore a full mixed vessel and call it ‘momentum’? Adorable.", "Speed without attention breeds instability. Touch it. Now.", "Your pace is impressive. Your discipline is not."],
-  B: ["Structure decays when you abandon it.", "Order is maintained, never assumed. Return to the neglected vessel.", "You left a mixed system unattended. Blueprint failure."],
-  N: ["That vessel is shaking because it’s been neglected. Calm it down.", "Stability requires care. Don’t abandon a mixed vessel.", "You’re close. But you’re leaving chaos unattended."],
-  K: ["A mixed vessel left untouched becomes unstable. Yes, it’s your fault.", "Predictable. Neglected systems degrade. Intervene.", "You can compute anything except consequences."],
+  A: ["Those elements despise each other, and you call it ‘momentum’? Adorable.", "That mix is turning volatile. Pour some out. Now.", "Your pace is impressive. Your discipline is not."],
+  B: ["Incompatible elements, one vessel. That was never a stable structure.", "That mix won’t hold itself together. Separate it.", "You left a volatile mix unattended. Blueprint failure."],
+  N: ["Those elements can’t stand each other. Give them some room.", "It shakes because the mix is fighting itself. Pour some out.", "You’re close. But you’re leaving chaos unattended."],
+  K: ["Incompatible elements react. Yes, it’s your fault.", "Predictable. A volatile mix, left to stew. Intervene.", "You can compute anything except consequences."],
 };
 const W3 = {
-  A: ["Final warning. That vessel is about to blow your ‘strategy’ apart.", "This is not a race. It’s a ritual. Stabilize it."],
+  A: ["Final warning. That vessel is about to blow your ‘strategy’ apart.", "That mix is about to burst. Pour some out."],
   B: ["Blueprints fail at the unattended step. Fix the unstable vessel.", "Your plan is leaking. Stabilize it, now."],
-  N: ["One vessel is screaming for attention. Calm it down.", "Care first. Then elegance. Stabilize it."],
-  K: ["You created a failure condition and then watched it shake. Genius.", "Stabilize it. Or enjoy the collapse."],
+  N: ["That mix is tearing itself apart. Pour some out.", "Care first. Then elegance. Stabilize it."],
+  K: ["You let a volatile mix build pressure and then watched it shake. Genius.", "Stabilize it. Or enjoy the collapse."],
 };
 export const warning = (stage, bank) => { const a = (stage >= 3 ? W3 : W2)[bank]; return a[Math.floor(Math.random() * a.length)]; };
 export const COMBOS = [null, null, "Two at once. Don’t get used to it.", "Three. Now you’re showing off.", "Four. I may have to write this down.", "I have run out of numbers I respect."];
@@ -70,7 +70,7 @@ const STUCK = {
   K: { mood: "amused", title: "No legal pours remain.", pages: ["Ah. Classic. You constructed a perfectly unsolvable state.", "With no empty vessel there is nowhere to go. Free one early, and keep it."] },
 };
 export function failure(kind, bank, thesisKey) {
-  if (kind === "collapse") return { mood: "furious", title: "Collapse.", pages: ["You left a mixed vessel unattended long enough to destabilize the entire protocol.", "When a vessel shakes, pour from it. Any pour out of it will do. That starts its clock again."] };
+  if (kind === "collapse") return { mood: "furious", title: "Collapse.", pages: ["Those elements were never compatible. You left them packed together until the glass gave out.", "Shaking means the mix has turned volatile. Pour some out, any amount, and the pressure drops."] };
   if (kind === "reaction") { const r = ruleOf(thesisKey); return { mood: "frustrated", title: `${r.result}.`, pages: [`${r.name}. You left ${elementName(r.element)} loose until it stopped being ${elementName(r.element)}.`, `Fill one vessel with ${elementName(r.element)} before the count at the top runs out. Everything else can wait.`] }; }
   return STUCK[bank] || STUCK.K;
 }

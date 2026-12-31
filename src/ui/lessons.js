@@ -34,20 +34,20 @@ export const CARDS = {
   },
   instability: {
     title: "Shaking vessels", mood: "encouraging",
-    rules: ["A full vessel of mixed colours starts to shake if you ignore it for too many pours.", "Pour from it and it calms down."],
-    quip: "For now, shaking is all it does. For now.",
+    rules: ["Different elements don’t get along. Packed into one full vessel, they react and turn volatile.", "Leave that mix alone for too many pours and the vessel starts to shake.", "Pour some out to relieve the pressure, and it settles."],
+    quip: "Incompatible things in a sealed room. I’ve sat in that meeting.",
     frames: [
-      { v: ["TPET", "EEE", "TT"], say: "Full, mixed and ignored" }, { v: ["TPET", "EEE", "TT"], shake: 0, say: "It starts to shake" }, { v: ["TPET", "EEE", "TT"], shake: 0, at: 0, up: 0, say: "Pour from it" },
-      { v: ["TPE", "EEE", "TTT"], say: "Calm again" }, { v: ["TPE", "EEE", "TTT"], say: "Calm again" },
+      { v: ["TPET", "EEE", "TT"], say: "A full, incompatible mix" }, { v: ["TPET", "EEE", "TT"], shake: 0, say: "Left alone, it reacts" }, { v: ["TPET", "EEE", "TT"], shake: 0, at: 0, up: 0, say: "Pour some out" },
+      { v: ["TPE", "EEE", "TTT"], say: "Pressure off. Stable" }, { v: ["TPE", "EEE", "TTT"], say: "Pressure off. Stable" },
     ],
   },
   collapse: {
     title: "Now they break", mood: "annoyed",
-    rules: ["From here on, a shaking vessel breaks if you keep ignoring it, and the trial is lost.", "When one shakes, pour from it within the next few pours."],
+    rules: ["The mixes are more volatile now. If a shaking vessel keeps reacting, it bursts and the trial is lost.", "When one shakes, pour some out within the next few pours."],
     quip: "The courtesy has ended.",
     frames: [
-      { v: ["TPET", "EEE", "TT"], shake: 0, say: "Shaking: act now" }, { v: ["TPET", "EEE", "TT"], shake: 0, at: 0, up: 0, say: "Pour from it" }, { v: ["TPE", "EEE", "TTT"], say: "Safe" }, { v: ["TPE", "EEE", "TTT"], say: "Safe" },
-      { v: ["TPET", "EEE", "TT"], shake: 0, say: "Ignore it…" }, { v: ["TPET", "EEE", "TT"], broke: 0, say: "…and you lose the trial" }, { v: ["TPET", "EEE", "TT"], broke: 0, say: "…and you lose the trial" },
+      { v: ["TPET", "EEE", "TT"], shake: 0, say: "Volatile: act now" }, { v: ["TPET", "EEE", "TT"], shake: 0, at: 0, up: 0, say: "Pour some out" }, { v: ["TPE", "EEE", "TTT"], say: "Safe" }, { v: ["TPE", "EEE", "TTT"], say: "Safe" },
+      { v: ["TPET", "EEE", "TT"], shake: 0, say: "Let it react…" }, { v: ["TPET", "EEE", "TT"], broke: 0, say: "…and it bursts" }, { v: ["TPET", "EEE", "TT"], broke: 0, say: "Trial lost" },
     ],
   },
   keystone: {
