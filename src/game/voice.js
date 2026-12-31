@@ -17,14 +17,23 @@ export const INTRO = {
 export const roast = (n) => [`“${n}”? And you felt comfortable submitting that.`, `“${n}”… We’ll unpack that later.`, `“${n}”… We’ll compensate for this decision.`, `“${n}”… Yes. That tracks.`][Math.floor(Math.random() * 4)];
 export const AFTER_NAME = (n) => [`Fine. ${n} it is.`, "The Balance Protocol doesn’t reward “busy.” It rewards alignment."];
 
-export const COACH = ["Lift the glowing vessel.", "Now the other one. Like settles only on like.", "Good. Keep going until every vessel holds one element."];
-
-export const LESSONS = {
-  veil: { title: "Veiled vessels.", mood: "amused", pages: ["Some of these keep secrets. You will see the surface and nothing beneath it.", "Pour the surface away and the next layer admits what it is. Assume it disagrees with you."] },
-  instability: { title: "They tremble now.", mood: "encouraging", pages: ["A full vessel of mixed elements wants attention. Ignore it for long enough and it begins to shake.", "Pour from it, and it settles. For the moment, shaking is all it does. For the moment."] },
-  collapse: { title: "The courtesy ends.", mood: "annoyed", pages: ["Until today a neglected vessel only complained.", "From here on, it breaks, and the trial breaks with it. When one trembles, deal with it."] },
-  keystone: { title: "Cork and wax.", mood: "impressed", pages: ["A corked vessel gives nothing and takes nothing.", "The wax carries a symbol. Complete that element, in any vessel, and every cork on the table lets go."] },
-  reaction: (key) => { const r = ruleOf(key); return { title: `${r.name}.`, mood: "frustrated", pages: [`One element on this table arrived without its partner. ${elementName(r.element)}, and no ${r.needs.join(" or ")} anywhere.`, `Left loose, it turns to ${r.result}. Seal ${elementName(r.element)} in a single vessel before the count at the top runs out.`] }; },
+// Plain instructions, spoken while a hand points at the thing itself.
+export const GUIDE = {
+  lift: ["Tap this vessel to pick it up.", (e) => `Now tap this one. ${e} is on top.`, "Pick this one up."],
+  pour: (e, empty) => (empty ? "Now tap the empty one. The top colour pours across." : `Tap here. ${e} can land on ${e}.`),
+  goal: "Good. Keep going until every vessel holds one colour.",
+};
+export const TIPS = {
+  stars: (n) => `Fewer pours, more stars. Finish within ${n} to keep all three.`,
+  rewind: (n) => `Poured the wrong one? Rewind takes it back. You have ${n}.`,
+  counsel: "Stuck? Tap Counsel to see the next pour. It costs the third star.",
+  vessel: "Out of room? This adds an empty vessel. One per trial.",
+  veil: "This one is veiled. Pour off the top colour to see the next.",
+  instability: "Don’t leave full, mixed vessels alone for too long. They shake.",
+  collapse: "If a vessel shakes, pour from it before it breaks.",
+  keystone: (e) => `Corked. Fill a vessel with ${e} to open it.`,
+  reaction: (e) => `Fill a vessel with ${e} before this count runs out.`,
+  shaking: (breaks) => `This one is shaking. Pour from it${breaks ? " before it breaks" : " to calm it"}.`,
 };
 
 export const RELICS = {
@@ -48,21 +57,24 @@ const W3 = {
 };
 export const warning = (stage, bank) => { const a = (stage >= 3 ? W3 : W2)[bank]; return a[Math.floor(Math.random() * a.length)]; };
 export const COMBOS = [null, null, "Two at once. Don’t get used to it.", "Three. Now you’re showing off.", "Four. I may have to write this down.", "I have run out of numbers I respect."];
-export const REFUSED = { cork: "Corked. It gives nothing and takes nothing.", capacity: "That vessel is full.", rule: "Like settles only on like.", sealed: "That one is finished. Leave it be.", empty: "There is nothing in it to pour." };
-export const FUSE = (el, res, n) => (n === 5 ? `${el} is turning. Five pours.` : n === 2 ? `Two pours before ${res}.` : null);
+export const refused = (why, { from, onto, key }) => ({
+  cork: `Corked. Fill a vessel with ${key} and it opens.`, capacity: "That vessel is full. Pour something out of it first.", sealed: "That one is finished. Leave it be.",
+  rule: `${from} can’t land on ${onto}. Match the top colour, or use an empty vessel.`, empty: "That one is empty. Pick up a vessel with something in it, then pour it here.",
+})[why];
+export const FUSE = (el, res, n) => (n === 5 ? `Five pours left. Finish ${el}.` : n === 2 ? `Two pours left. Finish ${el} now, or it turns to ${res}.` : null);
 
 const STUCK = {
-  A: { mood: "annoyed", title: "Out of moves.", pages: ["Action without aim. You brute-forced the ritual into a wall.", "Fewer pours. More intent."] },
-  B: { mood: "disappointed", title: "Protocol failure.", pages: ["You tried to solve chaos without structure.", "Plan two pours ahead. Minimum."] },
-  N: { mood: "encouraging", title: "No moves left.", pages: ["Breathe.", "You’re close, but you protected the wrong stacks. Calm hands. Clean pours."] },
-  K: { mood: "amused", title: "No legal pours remain.", pages: ["Ah. Classic. You constructed a perfectly unsolvable state.", "Respect the constraints before you pour."] },
+  A: { mood: "annoyed", title: "Out of moves.", pages: ["Action without aim. You brute-forced the ritual into a wall.", "Keep one vessel empty and you always have a way out."] },
+  B: { mood: "disappointed", title: "Protocol failure.", pages: ["You tried to solve chaos without structure.", "Empty one vessel early and guard it. Then plan two pours ahead. Minimum."] },
+  N: { mood: "encouraging", title: "No moves left.", pages: ["Breathe.", "You’re close, but you ran out of room. Try to empty one vessel first, and keep it empty."] },
+  K: { mood: "amused", title: "No legal pours remain.", pages: ["Ah. Classic. You constructed a perfectly unsolvable state.", "With no empty vessel there is nowhere to go. Free one early, and keep it."] },
 };
 export function failure(kind, bank, thesisKey) {
-  if (kind === "collapse") return { mood: "furious", title: "Collapse.", pages: ["You left a mixed vessel unattended long enough to destabilize the entire protocol.", "This time, touch the problem before it becomes the problem."] };
-  if (kind === "reaction") { const r = ruleOf(thesisKey); return { mood: "frustrated", title: `${r.result}.`, pages: [`${r.name}. You left ${elementName(r.element)} loose until it stopped being ${elementName(r.element)}.`, "Seal it first. Admire the rest of the table later."] }; }
+  if (kind === "collapse") return { mood: "furious", title: "Collapse.", pages: ["You left a mixed vessel unattended long enough to destabilize the entire protocol.", "When a vessel shakes, pour from it. Any pour out of it will do. That starts its clock again."] };
+  if (kind === "reaction") { const r = ruleOf(thesisKey); return { mood: "frustrated", title: `${r.result}.`, pages: [`${r.name}. You left ${elementName(r.element)} loose until it stopped being ${elementName(r.element)}.`, `Fill one vessel with ${elementName(r.element)} before the count at the top runs out. Everything else can wait.`] }; }
   return STUCK[bank] || STUCK.K;
 }
-export const DEAD_END = "This arrangement cannot be saved.";
+export const DEAD_END = "There is no way to win from here.";
 
 export const VERDICT = { proud: ["Flawless.", "Not one wasted pour."], impressed: ["Clean work.", "You saw the shape of it before you touched it."], satisfied: ["Adequate.", "The method was… let us call it improvised. But balance is balance."], amused: ["You survived it.", "That was less a ritual than a brawl. And yet the glass holds."] };
 export const MILESTONE = {

@@ -6,6 +6,14 @@
 - Settings: volume, symbols, vibration, motion, graphics. Keyboard and screen-reader play.
 - Fixed: a quest modifier now lasts exactly one trial. Existing ma_save_v1 saves carry over.
 
+4.1: Clearer lessons
+- Trial 1 is guided by a hand that shows what to tap. Trials 2 to 5 introduce stars, Rewind, Counsel and Vessel, one each.
+- Every new rule opens with an animated card, then points at the real thing on the board.
+- Refused pours, shaking vessels, countdowns and lost trials now say what to do about it.
+- Settings > How to play: every lesson so far, and "Teach me again as I play".
+- Counsel shows his face: content until asked, disappointed after.
+- Fixed: a phone could mix saved files from two releases, which left the Counsel button blank. Files now carry a release stamp.
+
 Refactor Patch (client)
 - Removed duplicate factory reset handler (was bound twice).
 - Intro DM now gates on ma_introSeen instead of playerName so it always runs once on first load.

@@ -52,7 +52,7 @@ export function openCodex(tab = "Elements") {
 }
 
 /* ---------------- Settings ---------------- */
-export function openSettings({ apply, restart, home, reset }) {
+export function openSettings({ apply, restart, home, reset, guide }) {
   const s = getSave().settings, set = (k, v) => { patchSave((x) => { x.settings[k] = v; }); apply(); };
   const row = (label, ctl, hint) => el("label.row", {}, el("span", {}, label, hint && el("small", { textContent: hint })), ctl);
   const range = (k) => el("input", { type: "range", min: 0, max: 1, step: 0.05, value: s[k], oninput: (e) => { e.target.style.setProperty("--v", e.target.value); set(k, Number(e.target.value)); }, onchange: () => audio.select(0.5), style: { "--v": s[k] } });
@@ -62,7 +62,7 @@ export function openSettings({ apply, restart, home, reset }) {
   const name = el("input", { type: "text", maxLength: NAME_MAX, value: getName(), placeholder: "Acolyte", autocomplete: "off", spellcheck: false, onchange: (e) => { e.target.value = setName(e.target.value); } });
   const api = el("input", { type: "url", value: apiBase(), placeholder: defaultApi, spellcheck: false, onchange: (e) => setApiBase(e.target.value) });
   sheet("Settings", "settings", [
-    (restart || home) && el("div.acts", {}, restart && el("button.btn", { textContent: "Restart trial", onclick: go(restart) }), home && el("button.btn.quiet", { textContent: "Leave to title", onclick: go(home) })),
+    el("div.acts", {}, el("button.btn.wide", { textContent: "How to play", onclick: go(guide) }), restart && el("button.btn", { textContent: "Restart trial", onclick: go(restart) }), home && el("button.btn.quiet", { textContent: "Leave to title", onclick: go(home) })),
     row("Music", range("music")), row("Effects", range("sfx")),
     row("Element symbols", toggle(s.symbols, (v) => set("symbols", v)), "Printed on the liquid. Helps when colours are close."),
     row("Vibration", toggle(s.haptics, (v) => set("haptics", v))),
@@ -76,7 +76,7 @@ export function openSettings({ apply, restart, home, reset }) {
 /* ---------------- This trial's argument ---------------- */
 export function openThesis(trial) {
   const { spec } = trial, r = ruleOf(spec.thesisKey), seen = new Set(spec.elements.filter((_, c) => trial.board.bottles.some((b, i) => b.some((x, k) => x === c && !trial.hidden[i][k]))));
-  sheet(r.name, "thesis", [el("p.lead", { textContent: `${elementName(r.element)} without ${r.needs.join(" or ")} becomes ${r.result}.` }), spec.reaction && el("p", { textContent: trial.reactionSealed ? `${elementName(r.element)} is sealed. The reaction is dead.` : `Seal ${elementName(r.element)} within ${trial.fuse} pours.` }), el("p.kick", { textContent: "On this table" }), legend(spec, seen)]);
+  sheet(r.name, "thesis", [el("p.lead", { textContent: `${elementName(r.element)} without ${r.needs.join(" or ")} becomes ${r.result}.` }), spec.reaction && el("p", { textContent: trial.reactionSealed ? `${elementName(r.element)} is finished. The count has stopped.` : `Fill a vessel with ${elementName(r.element)} within ${trial.fuse} pours, or the trial is lost.` }), el("p.kick", { textContent: "On this table" }), legend(spec, seen)]);
 }
 export const legend = (spec, seen) => el("div.elements", {}, spec.elements.map((s) => { const e = getCodexView().elements.find((x) => x.sym === s), hid = seen && !seen.has(s); return el(`div.elem${hid ? ".locked" : ""}`, { style: hid ? {} : { "--c": e.def.color }, "data-sym": s }, el("b.sym", { textContent: hid ? "?" : symbolOf(s) }), el("div", {}, el("strong", { textContent: hid ? "Veiled" : e.def.name }), el("span", { textContent: hid ? "Somewhere beneath the surface." : `Teaches ${e.def.teaches.replace(/_/g, " ")}.` }))); }));
 

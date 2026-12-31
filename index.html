@@ -11,8 +11,9 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="icon" href="./favicon.ico" />
   <link rel="preload" href="./assets/fonts/Deutsch.ttf" as="font" type="font/ttf" crossorigin />
-  <link rel="modulepreload" href="./src/game/app.js" />
-  <link rel="stylesheet" href="./assets/styles.css" />
+  <script type="importmap">{"imports":{"./element_schema.js":"./element_schema.js?v=2d5c9f6464","./src/audio/audio.js":"./src/audio/audio.js?v=2d5c9f6464","./src/core/brain.js":"./src/core/brain.js?v=2d5c9f6464","./src/core/levels.js":"./src/core/levels.js?v=2d5c9f6464","./src/core/rules.js":"./src/core/rules.js?v=2d5c9f6464","./src/core/solver.js":"./src/core/solver.js?v=2d5c9f6464","./src/core/worker.js":"./src/core/worker.js?v=2d5c9f6464","./src/game/app.js":"./src/game/app.js?v=2d5c9f6464","./src/game/bankInference.js":"./src/game/bankInference.js?v=2d5c9f6464","./src/game/dmAssets.js":"./src/game/dmAssets.js?v=2d5c9f6464","./src/game/motion.js":"./src/game/motion.js?v=2d5c9f6464","./src/game/narrative.js":"./src/game/narrative.js?v=2d5c9f6464","./src/game/player.js":"./src/game/player.js?v=2d5c9f6464","./src/game/progression.js":"./src/game/progression.js?v=2d5c9f6464","./src/game/save.js":"./src/game/save.js?v=2d5c9f6464","./src/game/telemetry.js":"./src/game/telemetry.js?v=2d5c9f6464","./src/game/trial.js":"./src/game/trial.js?v=2d5c9f6464","./src/game/voice.js":"./src/game/voice.js?v=2d5c9f6464","./src/gfx/renderer.js":"./src/gfx/renderer.js?v=2d5c9f6464","./src/gfx/shaders.js":"./src/gfx/shaders.js?v=2d5c9f6464","./src/ui/dom.js":"./src/ui/dom.js?v=2d5c9f6464","./src/ui/lessons.js":"./src/ui/lessons.js?v=2d5c9f6464","./src/ui/sheets.js":"./src/ui/sheets.js?v=2d5c9f6464","./src/ui/speech.js":"./src/ui/speech.js?v=2d5c9f6464","./src/utils/http.js":"./src/utils/http.js?v=2d5c9f6464","./src/utils/rng.js":"./src/utils/rng.js?v=2d5c9f6464","./src/utils/singleFlight.js":"./src/utils/singleFlight.js?v=2d5c9f6464","./src/utils/storage.js":"./src/utils/storage.js?v=2d5c9f6464","./src/utils/ui.js":"./src/utils/ui.js?v=2d5c9f6464"}}</script>
+  <link rel="modulepreload" href="./src/game/app.js?v=2d5c9f6464" />
+  <link rel="stylesheet" href="./assets/styles.css?v=2d5c9f6464" />
 </head>
 <body data-scene="boot">
   <canvas id="gl" aria-hidden="true"></canvas>
@@ -45,6 +46,7 @@
     <section id="stage" aria-label="Vessels"><div id="vessels"></div></section>
     <aside id="table" aria-label="Elements on this table"></aside>
     <div id="whisper" role="status" aria-live="polite"><span class="face"></span><p></p></div>
+    <div id="hand" aria-hidden="true"></div>
     <div id="deadend" hidden><p></p><div></div></div>
     <nav id="relics" aria-label="Relics"></nav>
   </main>
@@ -66,6 +68,6 @@
   </section>
 
   <noscript><p class="fatal">The laboratory runs on JavaScript. Turn it on and come back.</p></noscript>
-  <script type="module" src="./src/game/app.js"></script>
+  <script type="module" src="./src/game/app.js?v=2d5c9f6464"></script>
 </body>
 </html>
