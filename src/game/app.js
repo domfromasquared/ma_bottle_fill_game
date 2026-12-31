@@ -46,7 +46,7 @@ function boot() {
   try { gfx = new Renderer($("gl")); } catch (e) {
     console.error(e); document.body.replaceChildren(el("p.fatal", { textContent: "This laboratory needs WebGL 2, and this browser will not provide it. Update the browser, or turn on hardware acceleration, and come back." })); return;
   }
-  audio = Audio.guard(new Audio()); speech = new Speech(gfx, audio); speech.onRead = (words, ms) => { const v = readSignal(words, ms); if (v !== undefined) between.reads.push(v); }; initSheets(audio, gfx); applySettings();
+  audio = Audio.guard(new Audio()); speech = new Speech(gfx, audio); speech.onRead = (words, ms) => { const v = readSignal(words, ms); if (v !== undefined) between.reads.push(v); }; initSheets(audio, gfx, () => { between.study = 1; watch?.pause(); }); applySettings();
   gfx.onStopper = (i) => { audio.stopper(); vibrate(12); void i; }; gfx.resize();
   const wake = () => audio.start(); for (const e of ["pointerdown", "keydown"]) addEventListener(e, wake, { capture: true });
   document.addEventListener("visibilitychange", () => { audio.suspend(document.hidden); last = 0; watch?.pause(); });
@@ -237,7 +237,7 @@ function perform(q) {
   const my = epoch, t = trial, cap = t.board.cap, live = () => my === epoch && t === trial;
   const now = gfx._vol(gfx.vessels[q.to]) || 0; gfx.pour(q.from, q.to, q.colour, q.amount, {
     onFlow: (sec) => { if (live()) audio.pour(sec / (gfx.haste || 1), now, Math.min(1, now + q.amount / cap)); },
-    onLand: () => { if (!live()) return; vibrate(8); if (q.revealed) { gfx.reveal(q.hidden); audio.reveal(); } gfx.setStages(q.stages);
+    onLand: () => { if (!live()) return; vibrate(8); if (q.revealed || q.unveiled) { gfx.reveal(q.hidden); audio.reveal(); } gfx.setStages(q.stages);
       if (q.completed) { gfx.complete(q.to, q.combo); audio.complete(q.combo); vibrate([10, 25, 18]); if (V.COMBOS[Math.min(q.combo, 5)] && !q.over) whisper(V.COMBOS[Math.min(q.combo, 5)], "impressed", 2200); }
       if (q.released.length) { log("keystone_solved", { level, moveIndex: t.pours }); log("cork_unlock", { level, moveIndex: t.pours, method: "keystone", count: q.released.length }); setTimeout(() => { if (live()) { gfx.release(q.released); audio.release(); } }, 420); }
       if (q.warn && !q.over) { audio.tremor(q.warn); const n = getSave().seen.shaken || 0, i = q.stages.indexOf(q.warn); patchSave((x) => { x.seen.shaken = n + 1; }); note(n < 4 ? V.TIPS.shaking(t.spec.instability.collapses) : V.warning(q.warn, bankNow), q.warn >= 3 ? "furious" : "annoyed", 6000, atVessel(i)); }

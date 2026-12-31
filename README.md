@@ -37,6 +37,7 @@ Every board is solved by the machine before you see it, inside its own timers.
 | `src/game/app.js` | Conductor: flow, input, playback |
 | `src/game/trial.js` | One attempt: board, relics, undo, endings |
 | `src/game/voice.js` | Everything he says outside quest nodes |
+| `src/game/lore.js` | What each element means in real marketing |
 | `src/ui/` | Dialogue, map, codex, settings, lessons |
 | `element_schema.js` | Canon: elements and theses |
 
@@ -45,6 +46,7 @@ Every board is solved by the machine before you see it, inside its own timers.
     node tests/core.test.mjs
     node tests/trial.test.mjs
     node tests/bank.test.mjs
+    node tests/lore.test.mjs
     node tools/stamp.mjs --check
 
 Run `node tools/stamp.mjs` before every push. It gives scripts and styles a new address per

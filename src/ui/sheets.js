@@ -6,13 +6,15 @@ import { getCodexView, getChronicle, getArchetype, ARCHETYPES, chapterForLevel }
 import { getName, setName, NAME_MAX, apiBase, setApiBase, defaultApi, readBANK } from "../game/player.js";
 import { exportTelemetry, telemetryOff } from "../game/telemetry.js";
 import { elementName, symbolOf, ruleOf } from "../game/voice.js";
+import { LORE, ROLES, CLIENT } from "../game/lore.js";
+import { ELEMENTS, THESES } from "../../element_schema.js";
 
-let audio = null, gfx = null, current = null;
-export function initSheets(a, g) { audio = a; gfx = g; }
+let audio = null, gfx = null, current = null, studied = () => {};
+export function initSheets(a, g, onStudy) { audio = a; gfx = g; studied = onStudy; }
 export const sheetOpen = () => !!current;
-export function sheet(title, cls, body, note) {
+export function sheet(title, cls, body, note, back) {
   current?.close(); const d = el(`dialog.sheet.${cls}`, { "aria-label": title });
-  d.append(el("header", {}, el("h2", { textContent: title }), note && el("span.note", { textContent: note }), el("button.round", { "aria-label": "Close", onclick: () => d.close() }, svg("M6 6l12 12M18 6L6 18"))), el("div.body", {}, body));
+  d.append(el("header", {}, back && el("button.round.back", { "aria-label": "Back", onclick: back }, svg("M15 5l-7 7 7 7")), el("h2", { textContent: title }), note && el("span.note", { textContent: note }), el("button.round", { "aria-label": "Close", onclick: () => d.close() }, svg("M6 6l12 12M18 6L6 18"))), el("div.body", {}, body));
   d.addEventListener("click", (e) => { if (e.target === d) d.close(); });
   d.addEventListener("close", () => { if (current === d) current = null; gfx.focusTo = document.body.classList.contains("speaking") ? 1 : 0; audio.ui(); d.remove(); });
   document.body.append(d); current = d; gfx.focusTo = 1; audio.whoosh(); d.showModal(); return d;
@@ -38,9 +40,9 @@ export function openMap(play) {
 const STATE = { locked: "unmet", encountered: "faced", solved: "resolved", survived: "reaction survived" };
 const DEED = { collapse: "✷", trap_survived: "◆", clean_streak: "✧", rage: "✵", first_thesis: "✶", archetype_named: "✦", archetype_shift: "↻" };
 const BANK = { B: ["Blueprint", "structure, steps"], A: ["Action", "speed, results"], N: ["Nurturing", "support, trust"], K: ["Knowledge", "data, logic"] };
-export function openCodex(tab = "Elements") {
+export function openCodex(tab = "Elements", at) {
   const v = getCodexView(), pages = {
-    Elements: () => el("div.elements", {}, v.elements.slice().sort((a, b) => (a.status === "locked") - (b.status === "locked")).map((e) => { const lock = e.status === "locked"; return el(`div.elem.${e.status}`, { style: lock ? {} : { "--c": e.def.color } }, el("b.sym", { textContent: lock ? "?" : symbolOf(e.sym) }), el("div", {}, el("strong", { textContent: lock ? "Undiscovered" : e.def.name }), el("span", { textContent: lock ? "Pour it to learn its nature." : `Teaches ${e.def.teaches.replace(/_/g, " ")}. Punishes ${e.def.punishes.replace(/_/g, " ")}.` }), !lock && el("i.meter", { style: { "--p": Math.min(1, e.poured / 12) }, title: `${Math.min(12, e.poured)} of 12 poured` })), e.status === "mastered" && star(true)); })),
+    Elements: () => el("div.elements", {}, v.elements.some((e) => e.status !== "locked") && el("p.tip", { textContent: "Tap an element to learn what it does in real marketing." }), v.elements.slice().sort((a, b) => (a.status === "locked") - (b.status === "locked")).map((e) => { const lock = e.status === "locked"; return el(`${lock ? "div" : "button"}.elem.${e.status}`, { style: lock ? {} : { "--c": e.def.color }, "data-sym": e.sym, onclick: !lock && (() => openElement(e.sym, () => openCodex("Elements", e.sym))) }, el("b.sym", { textContent: lock ? "?" : symbolOf(e.sym) }), el("div", {}, el("strong", { textContent: lock ? "Undiscovered" : e.def.name }), el("span", { textContent: lock ? "Pour it to learn its nature." : `Teaches ${e.def.teaches.replace(/_/g, " ")}. Punishes ${e.def.punishes.replace(/_/g, " ")}.` }), !lock && el("i.meter", { style: { "--p": Math.min(1, e.poured / 12) }, title: `${Math.min(12, e.poured)} of 12 poured` })), e.status === "mastered" && star(true)); })),
     Trials: () => el("div.trials", {}, v.theses.map((t) => { const lock = t.state === "locked", r = ruleOf(t.key); return el(`div.trial.${t.state}`, {}, el("strong", { textContent: lock ? "An argument yet unmet" : t.def.name }), !lock && el("span", { textContent: `${elementName(r.element)} without ${r.needs.join(" or ")} becomes ${r.result}.` }), el("em", { textContent: STATE[t.state] })); }), v.lessons.length > 0 && el("div.lessons", {}, el("p.kick", { textContent: "Lessons learned" }), v.lessons.map(([k, n]) => el("span.chip", { textContent: `${k.replace(/_/g, " ")} ×${n}` })))),
     Nature: () => { const a = getArchetype(), id = a.identity, r = readBANK(), most = Math.max(...Object.values(r.share)); return el("div.nature", {}, el("h3", { textContent: a.named && id ? id.title : a.tier && id ? `${id.title}?` : "Not yet known" }), el("p", { textContent: a.named && id ? `One of ${id.essence}.` : a.tier && id ? "He senses something in you. He is not ready to say it." : "Keep pouring. He is watching how you do it." }), a.named && id && el("p.trait", {}, el("b", { textContent: id.trait.name }), ` ${id.trait.blurb}`), r.lead && el("div.reading", {}, el("p.kick", { textContent: r.sure < 0.12 ? "Too close to call" : r.sure < 0.3 ? "A lean, so far" : "A clear lean" }), el("p.code", { textContent: r.order.join(" "), "aria-label": `Your order: ${r.order.map((k) => BANK[k][0]).join(", ")}` }), r.why.length > 0 && el("ul.rules", {}, r.why.map((t) => el("li", { textContent: t })))), (r.lead ? r.order : Object.keys(BANK)).map((k) => el(`div.bank${r.lead === k ? ".on" : ""}`, {}, el("b", { textContent: k }), el("div", {}, el("strong", { textContent: BANK[k][0] }), el("span", { textContent: BANK[k][1] }), el("i.meter", { style: { "--p": r.lead ? r.share[k] / most : 0 } })), el("em", { textContent: ARCHETYPES[k].title }))), el("p.fine", { textContent: "Guessed from how you pour, not from a BANK assessment." })); },
     Chronicle: () => { const c = getChronicle(); return el("div.deeds", {}, c.length ? c.map((d) => el("div.deed", {}, el("b", { textContent: DEED[d.kind] || "•" }), el("div", {}, el("strong", { textContent: `You ${d.label}.` }), el("span", { textContent: `Trial ${d.level}, chapter ${chapterForLevel(d.level).id.replace("D", "deepening ")}${d.referenced ? ". He has mentioned it." : ""}` })))) : el("p.empty", { textContent: "No deeds yet. He is watching." })); },
@@ -48,7 +50,26 @@ export function openCodex(tab = "Elements") {
   const tabs = el("div.tabs", { role: "tablist" }), page = el("div.page", { role: "tabpanel" });
   const show = (k) => { for (const b of tabs.children) b.setAttribute("aria-selected", b.textContent === k); page.replaceChildren(pages[k]()); page.scrollTop = 0; };
   for (const k of Object.keys(pages)) tabs.append(el("button", { role: "tab", textContent: k, onclick: () => { audio.ui(); show(k); } }));
-  sheet("Codex", "codex", [tabs, page], `${v.mastered} of ${v.totalElements} mastered`); show(tab);
+  sheet("Codex", "codex", [tabs, page], `${v.mastered} of ${v.totalElements} mastered`); show(tab); returnTo(at);
+}
+
+/* ---------------- One element, explained ---------------- */
+const returnTo = (sym) => { const n = sym && current.querySelector(`[data-sym="${sym}"]`); if (n) { n.scrollIntoView({ block: "center" }); n.focus({ preventScroll: true }); } };
+// back: where the arrow leads, if this was opened from another sheet.
+export function openElement(sym, back) {
+  studied(); const e = ELEMENTS[sym], L = LORE[sym], known = new Set(getCodexView().elements.filter((x) => x.status !== "locked").map((x) => x.sym)), part = (label, text) => el("section", {}, el("p.kick", { textContent: label }), el("p", { textContent: text }));
+  const bonds = Object.keys(ELEMENTS).filter((k) => k !== sym && (e.bonds_with?.includes(k) || ELEMENTS[k].bonds_with?.includes(sym))), met = bonds.filter((k) => known.has(k)), unmet = bonds.length - met.length;
+  const laws = Object.keys(THESES).map(ruleOf).flatMap((r) => (r.element === sym ? [`${e.name} without ${r.needs.join(" or ")} becomes ${r.result}.`] : r.needs.includes(e.name) ? [`${r.needs.length > 1 ? "Helps keep" : "Keeps"} ${elementName(r.element)} from becoming ${r.result}.`] : []));
+  const d = sheet(e.name, "lore", [
+    el("div.top", { style: { "--c": e.color } }, el("b.sym", { textContent: symbolOf(sym) }), el("div", {}, el("p.is", { textContent: L.is }), el("p.role", { textContent: ROLES[e.role] }))),
+    part("How it works", L.how),
+    el("section.pair", {}, el("div.weak", {}, el("p.kick", { textContent: "Weak" }), el("p", { textContent: L.weak })), el("div.strong", {}, el("p.kick", { textContent: "Strong" }), el("p", { textContent: L.strong })), el("small", { textContent: CLIENT })),
+    part("How it goes wrong", L.wrong), el("section.try", {}, el("p.kick", { textContent: "Try it on your own work" }), el("p", { textContent: L.ask })),
+    laws.length > 0 && part("The law", laws.join(" ")),
+    bonds.length > 0 && el("section", {}, el("p.kick", { textContent: "Works well with" }), el("div.bonds", {}, met.map((k) => el("button.bond", { style: { "--c": ELEMENTS[k].color }, onclick: () => openElement(k, back) }, el("b.sym", { textContent: symbolOf(k) }), ELEMENTS[k].name)), unmet > 0 && el("span", { textContent: met.length ? `and ${unmet} you haven’t met yet` : unmet > 1 ? `${unmet} elements you haven’t met yet` : "One element you haven’t met yet" }))),
+    el("p.quip", {}, el("i", { style: { "background-image": "url(./assets/ma/amused.webp)" } }), el("span", { textContent: L.quip })),
+  ], null, back);
+  (d.querySelector(".back") || d.querySelector("header .round")).focus({ preventScroll: true }); d.querySelector(".body").scrollTop = 0; return d;
 }
 
 /* ---------------- Settings ---------------- */
@@ -74,11 +95,11 @@ export function openSettings({ apply, restart, home, reset, guide }) {
 }
 
 /* ---------------- This trial's argument ---------------- */
-export function openThesis(trial) {
+export function openThesis(trial, at) {
   const { spec } = trial, r = ruleOf(spec.thesisKey), seen = new Set(spec.elements.filter((_, c) => trial.board.bottles.some((b, i) => b.some((x, k) => x === c && !trial.hidden[i][k]))));
-  sheet(r.name, "thesis", [el("p.lead", { textContent: `${elementName(r.element)} without ${r.needs.join(" or ")} becomes ${r.result}.` }), spec.reaction && el("p", { textContent: trial.reactionSealed ? `${elementName(r.element)} is finished. The count has stopped.` : `Fill a vessel with ${elementName(r.element)} within ${trial.fuse} pours, or the trial is lost.` }), el("p.kick", { textContent: "On this table" }), legend(spec, seen)]);
+  sheet(r.name, "thesis", [el("p.lead", { textContent: `${elementName(r.element)} without ${r.needs.join(" or ")} becomes ${r.result}.` }), spec.reaction && el("p", { textContent: trial.reactionSealed ? `${elementName(r.element)} is finished. The count has stopped.` : `Fill a vessel with ${elementName(r.element)} within ${trial.fuse} pours, or the trial is lost.` }), el("p.kick", { textContent: "On this table" }), el("p.tip", { textContent: "Tap an element to learn what it does in real marketing." }), legend(spec, seen, (s) => () => openThesis(trial, s))]); returnTo(at);
 }
-export const legend = (spec, seen) => el("div.elements", {}, spec.elements.map((s) => { const e = getCodexView().elements.find((x) => x.sym === s), hid = seen && !seen.has(s); return el(`div.elem${hid ? ".locked" : ""}`, { style: hid ? {} : { "--c": e.def.color }, "data-sym": s }, el("b.sym", { textContent: hid ? "?" : symbolOf(s) }), el("div", {}, el("strong", { textContent: hid ? "Veiled" : e.def.name }), el("span", { textContent: hid ? "Somewhere beneath the surface." : `Teaches ${e.def.teaches.replace(/_/g, " ")}.` }))); }));
+export const legend = (spec, seen, back) => el("div.elements", {}, spec.elements.map((s) => { const e = getCodexView().elements.find((x) => x.sym === s), hid = seen && !seen.has(s); return el(`${hid ? "div" : "button"}.elem${hid ? ".locked" : ""}`, { style: hid ? {} : { "--c": e.def.color }, "data-sym": s, onclick: !hid && (() => openElement(s, back?.(s))) }, el("b.sym", { textContent: hid ? "?" : symbolOf(s) }), el("div", {}, el("strong", { textContent: hid ? "Veiled" : e.def.name }), el("span", { textContent: hid ? "Somewhere beneath the surface." : `Teaches ${e.def.teaches.replace(/_/g, " ")}.` }))); }));
 
 export function openRelic(relic, use) {
   const d = sheet(relic.name, "relicard", [relic.img ? el("img", { src: `./assets/relics/${relic.img}.webp`, alt: "" }) : null, el("p", { textContent: relic.what }), el("button.btn.primary", { textContent: relic.verb, onclick: () => { d.close(); use(); } })]); d.querySelector(".primary").focus();

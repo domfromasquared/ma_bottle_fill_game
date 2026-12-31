@@ -35,6 +35,7 @@ export class Trial {
     const before = this.stages, r = applyPour(this.board, from, to), h = this.hidden[from];
     h.length = this.board.bottles[from].length; while (this.hidden[to].length < this.board.bottles[to].length) this.hidden[to].push(false);
     const revealed = h.length > 0 && h[h.length - 1]; if (revealed) h[h.length - 1] = false;
+    const unveiled = r.completed && this.hidden[to].some(Boolean); if (unveiled) this.hidden[to].fill(false); // a finished vessel has nothing left to hide
     this.pours++; const sym = this.spec.elements[r.colour]; this.poured[sym] = (this.poured[sym] || 0) + r.amount;
     tickIdle(this.board, this.idle, from, to);
     if (r.completed) {
@@ -47,7 +48,7 @@ export class Trial {
     else if ((broke = stages.indexOf(4)) >= 0) this.over = "collapse";
     else if (this.fuse !== null && this.fuse <= 0) this.over = "reaction";
     else if (!hasMove(this.board)) this.over = "stuck";
-    return { ok: true, from, to, ...r, combo: this.combo, revealed, warn, stages, broke, over: this.over, fuse: this.fuse, hidden: this.hidden.map((x) => x.slice()) };
+    return { ok: true, from, to, ...r, combo: this.combo, revealed, unveiled, warn, stages, broke, over: this.over, fuse: this.fuse, hidden: this.hidden.map((x) => x.slice()) };
   }
 
   /* ---------------- Relics ---------------- */
@@ -70,5 +71,5 @@ export class Trial {
   }
 
   save() { const { board, hidden, idle, pours, invalid, undos, combo, lastSeal, hinted, reactionSealed, poured, uses, used } = this; return structuredClone({ level: this.spec.level, board, hidden, idle, pours, invalid, undos, combo, lastSeal, hinted, reactionSealed, poured, uses, used, history: this.history.slice(-6) }); }
-  load(s) { if (s?.level !== this.spec.level || s.board?.cap !== this.board.cap) return false; const { level, ...rest } = structuredClone(s); Object.assign(this, rest); return true; }
+  load(s) { if (s?.level !== this.spec.level || s.board?.cap !== this.board.cap) return false; const { level, ...rest } = structuredClone(s); Object.assign(this, rest); for (const t of [this, ...this.history]) t.hidden.forEach((h, i) => { if (isComplete(t.board.bottles[i], t.board.cap)) h.fill(false); }); return true; }
 }

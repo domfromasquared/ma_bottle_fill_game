@@ -21,6 +21,10 @@
 - Old votes are set aside. A name already earned, and its gift, stay until new votes say otherwise.
 - The play log carries each trial's raw signals for later testing against real assessments.
 
+4.3: What the elements mean
+- Fixed: finishing a vessel now uncovers any ? layers left inside it.
+- Tap any element you have met, in the Codex or on the current trial, for what it does in real marketing: how it works, a weak and a strong example, how it goes wrong, and something to try.
+
 Refactor Patch (client)
 - Removed duplicate factory reset handler (was bound twice).
 - Intro DM now gates on ma_introSeen instead of playerName so it always runs once on first load.
